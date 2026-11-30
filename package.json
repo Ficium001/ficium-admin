@@ -10,7 +10,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:api": "esbuild server/index.ts --bundle --platform=node --target=node24 --format=esm --packages=external --sourcemap --outfile=dist-server/index.js",
+    "start:api": "node --enable-source-maps dist-server/index.js",
+    "deploy": "node scripts/write-runtime-config.mjs dist && npx --yes wrangler@4.169.1 deploy"
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",
@@ -25,6 +28,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.27.7",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.1"

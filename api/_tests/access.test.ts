@@ -53,6 +53,12 @@ describe("requireStaff", () => {
     expect(await status(requireStaff({}, { ...bypass, VERCEL: "1" }))).toBe(503);
     expect(await status(requireStaff({}, { ...bypass, VERCEL_ENV: "production" }))).toBe(503);
   });
+  it("never honours the dev bypass on Railway or in a production image", async () => {
+    const bypass = { ALLOW_DEV_AUTH: "1", DEV_ACTOR: "dev@ficium.net" };
+    expect(await status(requireStaff({}, { ...bypass, RAILWAY_ENVIRONMENT_NAME: "production" }))).toBe(503);
+    expect(await status(requireStaff({}, { ...bypass, RAILWAY_PROJECT_ID: "p1" }))).toBe(503);
+    expect(await status(requireStaff({}, { ...bypass, NODE_ENV: "production" }))).toBe(503);
+  });
 });
 
 import { requireStaffIdentity } from "../_lib/access.js";

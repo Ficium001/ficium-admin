@@ -11,7 +11,8 @@
  *    option, kept so switching later is configuration only.
  *
  * Fail closed: no provider configured => 503, missing/invalid token => 401.
- * Local dev only: ALLOW_DEV_AUTH=1 + DEV_ACTOR, honoured only when not on Vercel.
+ * Local dev only: ALLOW_DEV_AUTH=1 + DEV_ACTOR, never honoured on a hosted
+ * deployment (Vercel, Railway, or NODE_ENV=production): see isHosted().
  */
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 
@@ -48,6 +49,20 @@ type Headers = Record<string, string | string[] | undefined>;
 
 export type Staff = { email: string; sub: string };
 
+/**
+ * True on any hosted deployment. The dev bypass must never run there, so this
+ * checks every platform marker plus NODE_ENV: the Railway image sets
+ * NODE_ENV=production, and Railway sets RAILWAY_ENVIRONMENT_NAME. Moving off
+ * Vercel must not silently re-enable the bypass.
+ */
+export function isHosted(env: Env): boolean {
+  return Boolean(
+    env.VERCEL || env.VERCEL_ENV ||
+    env.RAILWAY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_PROJECT_ID ||
+    env.NODE_ENV === "production",
+  );
+}
+
 /** Email only — kept for endpoints that just need to know a staff member is calling. */
 export async function requireStaff(headers: Headers, env: Env = process.env, getKey?: JWTVerifyGetKey): Promise<string> {
   return (await requireStaffIdentity(headers, env, getKey)).email;
@@ -58,7 +73,7 @@ export async function requireStaff(headers: Headers, env: Env = process.env, get
  * admin DB binds an invited admin to on first sign-in.
  */
 export async function requireStaffIdentity(headers: Headers, env: Env = process.env, getKey?: JWTVerifyGetKey): Promise<Staff> {
-  if (env.ALLOW_DEV_AUTH === "1" && !env.VERCEL && !env.VERCEL_ENV) {
+  if (env.ALLOW_DEV_AUTH === "1" && !isHosted(env)) {
     if (!env.DEV_ACTOR) throw new AuthError(503, "DEV_ACTOR must be set when ALLOW_DEV_AUTH=1");
     return { email: env.DEV_ACTOR.trim().toLowerCase(), sub: `dev:${env.DEV_ACTOR.trim().toLowerCase()}` };
   }

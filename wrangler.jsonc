@@ -1,0 +1,37 @@
+// Admin frontends on Cloudflare Workers (static assets only, no code).
+// One build, four Workers: {app, portal} x {uat, prd}. Deploy one with
+//   ADMIN_SITE=app npm run deploy -- --env app-uat
+//
+// Attached by ROUTE, not custom domain, so /api/* and /auth/* on the same
+// host can be routed past the Worker, through the Tunnel, to this site's
+// admin API and to ficium-auth (ficium-infra terraform/cloudflare). Both
+// hosts also sit behind Cloudflare Access.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ficium-admin",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "app-uat": {
+      "name": "ficium-admin-app-uat",
+      "routes": [{ "pattern": "admin-app-uat.ficium.net/*", "zone_name": "ficium.net" }]
+    },
+    "portal-uat": {
+      "name": "ficium-admin-portal-uat",
+      "routes": [{ "pattern": "admin-portal-uat.ficium.net/*", "zone_name": "ficium.net" }]
+    },
+    "app-prd": {
+      "name": "ficium-admin-app-prd",
+      "routes": [{ "pattern": "admin-app.ficium.net/*", "zone_name": "ficium.net" }]
+    },
+    "portal-prd": {
+      "name": "ficium-admin-portal-prd",
+      "routes": [{ "pattern": "admin-portal.ficium.net/*", "zone_name": "ficium.net" }]
+    }
+  }
+}
