@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",
+    "aws4fetch": "1.0.20",
     "jose": "^6.2.18",
     "pg": "^8.13.0",
     "react": "^19.3.1",

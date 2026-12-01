@@ -25,8 +25,13 @@ describe("parseOffer", () => {
     expect(r.ok).toBe(true);
     if (r.ok) { expect(r.data.institution_name).toBe("Bank A"); expect(r.data).not.toHaveProperty("attacker"); }
   });
+  it("accepts an image from the R2 media host", () => {
+    expect(parseOffer({ ...good, image_url: "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp" }).ok).toBe(true);
+  });
   it.each([
     [{ image_url: "https://evil.example.com/x.png" }, "external image"],
+    [{ image_url: "https://media.ficium.net.evil.com/offers/x.png" }, "external image"],
+    [{ image_url: "https://media-uat.ficium.net/other/x.png" }, "external image"],
     [{ product_type: "savings_plan" }, "belongs under save"],
     [{ product_type: "drop_table" }, "Unknown product"],
     [{ caption: "short" }, "Caption"],

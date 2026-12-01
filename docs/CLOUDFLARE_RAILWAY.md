@@ -40,6 +40,10 @@ deployment: Vercel, Railway, or `NODE_ENV=production` (which the image sets).
 
 - The 12-function Vercel cap check in CI can go once Vercel is retired.
 - `outbox-dispatch` is called by a Supabase cron through a URL in Supabase
-  Vault: point it at the admin API's Tunnel hostname.
-- Offer images are in Vercel Blob (`@vercel/blob`); move to R2 before
-  Vercel is retired.
+  Vault. Access covers the admin host, so the cron sends an Access service
+  token valid for that one path (ficium-infra `machine_access.tf`, Ficium001/ficium
+  migration `admin_outbox_cf_access`), plus `CRON_SECRET` as before.
+- Offer images: uploads go to R2 (`api/_lib/media.ts`) when `R2_*` and
+  `MEDIA_PUBLIC_URL` are set; Vercel Blob is the fallback on Vercel only.
+  After cutover, re-upload the one legacy image, then delete `@vercel/blob`,
+  the fallback and the Blob host in `IMAGE_HOST` and the CSP.

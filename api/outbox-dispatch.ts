@@ -2,8 +2,9 @@
  * GET /api/outbox-dispatch — called hourly by the App DB scheduler
  * (pg_cron job admin-outbox-sweep) and, after the cut-over, by the admin API.
  *
- * Not behind Cloudflare Access (the scheduler calls the deployment directly), so
- * it is protected by CRON_SECRET, sent as "Authorization: Bearer ...".
+ * On Cloudflare, Access covers this path with its own service-token app (the
+ * scheduler sends CF-Access-Client-Id/Secret); the origin still requires
+ * CRON_SECRET, sent as "Authorization: Bearer ...". Two independent locks.
  * Fail closed: no/short secret => 503; wrong or missing header => 401.
  * It takes no input: the only thing a caller can cause is "drain the outbox"
  * and "check health". After draining it verifies the audit chain and reads the
