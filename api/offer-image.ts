@@ -1,14 +1,16 @@
 /**
  * POST /api/offer-image  (raw image body, Content-Type image/jpeg|png|webp, max 2 MB)
  *   -> { url }
- * Stores the image in Vercel Blob under offers/. The URL is unguessable but
- * public; it only appears to borrowers once an offer using it is approved and
- * published. Auth is Vercel OIDC + BLOB_STORE_ID (no long-lived blob token);
- * this app holds no Supabase keys; its only DB logins are single-purpose roles.
+ * Stores the image in Cloudflare R2 under offers/ (_lib/media.ts), served at
+ * MEDIA_PUBLIC_URL. The URL is unguessable but public; it only appears to
+ * borrowers once an offer using it is approved and published. Objects are
+ * create-only. This app holds no Supabase keys; its only DB logins are
+ * single-purpose roles.
  */
 import { randomUUID } from "node:crypto";
 import { requireStaff, AuthError } from "./_lib/access.js";
 import { onlyOn } from "./_lib/site.js";
+import { mediaPut, type Put } from "./_lib/media.js";
 
 type Req = AsyncIterable<Buffer | string> & { method?: string; headers: Record<string, string | string[] | undefined> };
 type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
@@ -22,15 +24,13 @@ const TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
 
 export type Deps = {
   requireStaff: typeof requireStaff;
-  put: (path: string, body: Buffer, contentType: string) => Promise<{ url: string }>;
+  put: Put;
 };
 
 const live: Deps = {
   requireStaff,
-  put: async (path, body, contentType) => {
-    const { put } = await import("@vercel/blob");
-    return put(path, body, { access: "public", contentType, addRandomSuffix: true, cacheControlMaxAge: 31_536_000 });
-  },
+  // Resolved per call: a misconfiguration fails this upload, not the server.
+  put: (path, body, contentType) => mediaPut()(path, body, contentType),
 };
 
 async function readBody(req: Req, limit: number): Promise<Buffer | null> {
