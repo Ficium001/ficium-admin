@@ -20,6 +20,7 @@
  * changes data, which is why there is a "Test" button at all.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
+import { isAllowedServiceUrl, runsOn } from "./service-url.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./portal-api.js";
 import { currentSite, type Site } from "./site.js";
@@ -72,7 +73,7 @@ const TIMEOUT_MS = 8_000;
 export const MIN_INTERVAL_MS = 3_000;
 
 const APP_SERVICES: Service[] = [
-  { key: "admin_api", label: "This admin site's API", runs_on: "Vercel",
+  { key: "admin_api", label: "This admin site's API", runs_on: runsOn(),
     what: "The API behind the pages you are looking at.",
     proves: "It is running and it answered this request.",
     blind_to: "Nothing else: if it were down you could not open this page." },
@@ -88,7 +89,7 @@ const APP_SERVICES: Service[] = [
     what: "Signs in Ficium staff and bank users, and issues the tokens every site checks.",
     proves: "It is serving its public keys, so tokens can still be verified.",
     blind_to: "Whether a password or MFA sign-in itself succeeds." },
-  { key: "borrower_app", label: "Borrower app", runs_on: "Vercel",
+  { key: "borrower_app", label: "Borrower app", runs_on: runsOn() === "Railway" ? "Railway (ficium-api)" : "Vercel",
     what: "The app and website borrowers use, and its API.",
     proves: "Its API is answering, its database is reachable, and no database migration is missing.",
     blind_to: "Whether any individual page or feature works." },
@@ -119,7 +120,7 @@ const APP_SERVICES: Service[] = [
 ];
 
 const PORTAL_SERVICES: Service[] = [
-  { key: "admin_api", label: "This admin site's API", runs_on: "Vercel",
+  { key: "admin_api", label: "This admin site's API", runs_on: runsOn(),
     what: "The API behind the pages you are looking at.",
     proves: "It is running and it answered this request.",
     blind_to: "Nothing else: if it were down you could not open this page." },
@@ -172,7 +173,7 @@ export function originOf(url: string | undefined): string | null {
   if (!url?.trim()) return null;
   try {
     const u = new URL(url.trim());
-    if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) return null;
+    if (!isAllowedServiceUrl(u)) return null;
     return u.origin;
   } catch {
     return null;

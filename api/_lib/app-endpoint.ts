@@ -1,7 +1,8 @@
 /**
  * The one place that turns APP_ADMIN_SYNC_URL into a borrower-app endpoint.
  *
- * APP_ADMIN_SYNC_URL names the borrower app's internal API: https://<host>/api/internal. Every
+ * APP_ADMIN_SYNC_URL names the borrower app's internal API: https://<host>/api/internal, or on
+ * Railway http://ficium-api.railway.internal:8080/api/internal (private network). Every
  * caller says which operation it wants and this sets ?op= itself, overwriting whatever the
  * variable carries. So the variable may be given with or without "?op=admin-sync" and still works.
  *
@@ -12,6 +13,8 @@
  * configuration problem: appEndpointProblem names it for the health check and the Services page,
  * and appEndpoint refuses, so no request goes to the wrong place.
  */
+import { isAllowedServiceUrl } from "./service-url.js";
+
 type Env = Record<string, string | undefined>;
 
 export type AppOp = "admin-sync" | "admin-kyc" | "admin-clients" | "admin-app";
@@ -26,8 +29,8 @@ export function appEndpointProblem(env: Env = process.env): string | null {
   if (!raw) return null; // "not configured" is reported separately, with its own wording
   let u: URL;
   try { u = new URL(raw); } catch { return "APP_ADMIN_SYNC_URL is not a valid URL."; }
-  if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) {
-    return "APP_ADMIN_SYNC_URL must use https.";
+  if (!isAllowedServiceUrl(u)) {
+    return "APP_ADMIN_SYNC_URL must use https, or http to a Railway private host (*.railway.internal).";
   }
   if (u.pathname.replace(/\/+$/, "") !== APP_ENDPOINT_PATH) {
     return `APP_ADMIN_SYNC_URL must point at the borrower app's ${APP_ENDPOINT_PATH} (it points at "${u.pathname}").`;

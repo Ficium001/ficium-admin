@@ -9,6 +9,7 @@
  * Commands are idempotent by command_id, so a retry never applies twice.
  */
 import { createHmac } from "node:crypto";
+import { isAllowedServiceUrl } from "./service-url.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -27,8 +28,8 @@ export function portalApi(env: Env = process.env, f: typeof fetch = fetch): Port
     const base = env.PORTAL_API_URL?.trim(), key = env.ADMIN_PORTAL_SIGNING_KEY?.trim();
     if (!base || !key) throw new PortalApiError(503, "config", "The portal connection is not configured on this deployment");
     const url = new URL(`/internal/admin/v1/${path}`, base);
-    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) {
-      throw new PortalApiError(503, "config", "PORTAL_API_URL must use https");
+    if (!isAllowedServiceUrl(url)) {
+      throw new PortalApiError(503, "config", "PORTAL_API_URL must use https, or http to a Railway private host");
     }
     if (!actorToken) throw new PortalApiError(401, "actor_required", "Sign in again");
     const raw = JSON.stringify(body);
