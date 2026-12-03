@@ -6,9 +6,10 @@
  * POST /api/applications { action, ... }
  *   review              { request_id, reference, status, note? }                    one person
  *   provision_request   { request_id, reference, institution_name, contract_reference,
- *                         deployment_model, reason }                                 asks a second admin
- *   provision_approve   { id, version, note? }  four-eyes: creates the bank + first admin login,
- *                                               then ficium-auth emails the invite
+ *                         deployment_model, reason, admins: [{ name, email }] }      asks a second admin
+ *                         admins: 2-10 different people, first = primary (prefilled from the application)
+ *   provision_approve   { id, version, note? }  four-eyes: creates the bank + every admin login,
+ *                                               then ficium-auth emails each an invite
  *   provision_reject    { id, version, note }
  *   provision_withdraw  { id, version }
  *   resend_invite       { email }               re-send the set-password link (never-activated only)
@@ -48,6 +49,7 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const FILTERS = new Set(["open", "closed", "submitted", "in_review", "info_requested", "approved", "rejected", "provisioned"]);
 const DECISIONS = new Set(["in_review", "info_requested", "approved", "rejected"]);
 const MODELS = new Set(["saas", "paas", "on_prem"]);
+const MAX_ADMINS = 10;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
@@ -66,19 +68,20 @@ export function buildProvision(b: Record<string, unknown>) {
   need(contract.length >= 3 && contract.length <= 100, "Enter the signed contract's reference (3-100 characters)");
   need(MODELS.has(model), "deployment_model must be saas, paas or on_prem");
   need(reason.length >= 10, "Give a reason of at least 10 characters");
-  // Optional correction of the second administrator (portal-api checks it differs from the first).
-  const a2name = str(b.second_admin_name), a2email = str(b.second_admin_email).toLowerCase();
-  need(!a2name === !a2email, "Give both the second administrator's name and email, or neither");
-  if (a2email) {
-    need(a2name.length >= 2 && a2name.length <= 200, "second_admin_name must be 2-200 characters");
-    need(EMAIL.test(a2email) && a2email.length <= 254, "second_admin_email is not valid");
-  }
+  // The bank's administrators: a bank needs two because changes to its users are four-eyes.
+  const admins = Array.isArray(b.admins) ? (b.admins as unknown[]) : [];
+  need(admins.length >= 2 && admins.length <= MAX_ADMINS, `List 2 to ${MAX_ADMINS} administrators`);
+  const list = admins.map((x, i) => {
+    const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const n = str(o.name), e = str(o.email).toLowerCase();
+    need(n.length >= 2 && n.length <= 200, `Administrator ${i + 1}: name must be 2-200 characters`);
+    need(EMAIL.test(e) && e.length <= 254, `Administrator ${i + 1}: email is not valid`);
+    return { name: n, email: e };
+  });
+  need(new Set(list.map((x) => x.email)).size === list.length, "Each administrator must be a different person");
   return {
     key: rid, label: `${name} (${ref})`, reason,
-    args: {
-      request_id: rid, contract_reference: contract, deployment_model: model,
-      ...(a2email ? { second_admin_name: a2name, second_admin_email: a2email } : {}),
-    },
+    args: { request_id: rid, contract_reference: contract, deployment_model: model, admins: list },
   };
 }
 

@@ -132,13 +132,25 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [
         { field: "Application", before: APP_STATUS[String(s.status)] ?? String(s.status), after: "Provisioned" },
         { field: "New bank", before: null, after: String(s.institution_name) },
-        { field: "First administrator", before: null, after: `${s.contact_name} (${s.contact_email})` },
+        ...provisionAdmins(args, s).map((x, i) => ({
+          field: i === 0 ? "Administrator (primary)" : "Administrator", before: null, after: `${x.name} (${x.email})`,
+        })),
         { field: "Contract", before: null, after: a("contract_reference") },
         { field: "Deployment", before: null, after: MODEL[String(args.deployment_model)] ?? a("deployment_model") },
       ];
     default:
       throw new ChangeError("Unknown change");
   }
+}
+
+/** Who institution.provision creates: args.admins, else the application's contact (+ a corrected second). */
+function provisionAdmins(args: Record<string, unknown>, s: Snapshot): Array<{ name: string; email: string }> {
+  if (Array.isArray(args.admins)) {
+    return (args.admins as Array<Record<string, unknown>>).map((x) => ({ name: String(x.name), email: String(x.email) }));
+  }
+  const out = [{ name: String(s.contact_name), email: String(s.contact_email) }];
+  if (args.second_admin_email) out.push({ name: String(args.second_admin_name), email: String(args.second_admin_email) });
+  return out;
 }
 
 /** For a new request: freeze what it is now and what it will be. */
