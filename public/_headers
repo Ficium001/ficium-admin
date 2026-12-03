@@ -4,7 +4,7 @@
 # Tunnel to this site's admin API and to ficium-auth, on the same origin.
 
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://media.ficium.net https://media-uat.ficium.net https://*.public.blob.vercel-storage.com https://*.supabase.co; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://media.ficium.net https://media-uat.ficium.net https://*.public.blob.vercel-storage.com https://*.supabase.co; connect-src 'self' https://egwobcajdlragubtkpqp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Robots-Tag: noindex, nofollow

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import Decisions from "../shared/Decisions";
+import DocTypes from "./DocTypes";
+import StaffUpload from "./StaffUpload";
 import { claims } from "../auth/client";
 import {
   loadOverview, loadDocuments, downloadLink, reviewDocument, askWaiver, approveWaiver, rejectWaiver, withdrawWaiver,
@@ -15,6 +17,7 @@ export default function CompliancePage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   const me = claims()?.email?.toLowerCase() ?? "";
 
   const refresh = () => loadOverview().then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message));
@@ -38,6 +41,13 @@ export default function CompliancePage() {
         {blocked.length
           ? <p><strong>{blocked.length} bank{blocked.length > 1 ? "s cannot" : " cannot"} bid.</strong> A bank can bid once every required document is approved and in date, or while a waiver is active.</p>
           : <p><strong>Every bank can bid.</strong></p>}
+      </section>
+
+      {notice && <p className="hint" role="status">{notice}</p>}
+
+      <section className="history">
+        <h2>Required documents</h2>
+        <DocTypes me={me} />
       </section>
 
       {pending.length > 0 && (
@@ -67,7 +77,8 @@ export default function CompliancePage() {
                   <span aria-hidden>{open === b.institution_id ? "−" : "+"}</span>
                 </button>
                 {open === b.institution_id && (
-                  <BankDetail bank={b} hasPending={pending.some((r) => r.institution_id === b.institution_id)} onChange={refresh} />
+                  <BankDetail bank={b} hasPending={pending.some((r) => r.institution_id === b.institution_id)} onChange={refresh}
+                    onNotice={setNotice} />
                 )}
               </li>
             ))}
@@ -125,7 +136,8 @@ function PendingRequest({ r, mine, onDone }: { r: WaiverRequest; mine: boolean; 
   );
 }
 
-function BankDetail({ bank, hasPending, onChange }: { bank: Bank; hasPending: boolean; onChange: () => void }) {
+function BankDetail({ bank, hasPending, onChange, onNotice }:
+  { bank: Bank; hasPending: boolean; onChange: () => void; onNotice: (msg: string) => void }) {
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [err, setErr] = useState("");
   const reload = () => loadDocuments(bank.institution_id).then(setDocs).catch((e) => setErr(e.message));
@@ -139,6 +151,8 @@ function BankDetail({ bank, hasPending, onChange }: { bank: Bank; hasPending: bo
       {!docs ? <p className="muted">Loading documents…</p> : docs.length === 0 ? <p className="muted">No documents uploaded.</p> : (
         <ul className="board">{docs.map((d) => <DocRow key={d.id} d={d} onDone={() => { reload(); onChange(); }} />)}</ul>
       )}
+      <StaffUpload institutionId={bank.institution_id} institutionType={bank.institution_type} bankName={bank.name}
+        onDone={(msg) => { onNotice(msg); reload(); onChange(); }} />
       {hasPending
         ? <p className="hint">A waiver request for this bank is waiting for approval.</p>
         : <WaiverAsk bank={bank} revoke={waiverActive} onDone={onChange} />}

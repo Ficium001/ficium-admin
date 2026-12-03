@@ -30,7 +30,19 @@ type Application = {
   request_id: string; status: string; institution_name: string; contact_name: string; contact_email: string;
 };
 
+type DocType = {
+  code: string; label: string; description: string | null; is_mandatory: boolean;
+  applies_to: string[] | null; sort_order: number; retired_at: string | null;
+};
+
 export class ChangeError extends Error {}
+
+export const INSTITUTION_TYPE_LABEL: Record<string, string> = {
+  commercial_bank: "Commercial banks", fintech: "Fintechs", micro_credit: "Micro-credit", leasing: "Leasing",
+  insurance: "Insurance", cooperative: "Cooperatives", other: "Other",
+};
+const appliesTo = (v: unknown) => (Array.isArray(v) && v.length
+  ? v.map((t) => INSTITUTION_TYPE_LABEL[String(t)] ?? String(t)).join(", ") : "Every bank");
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 export const pct = (fraction: unknown) => {
@@ -82,6 +94,12 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       if (!r) throw new ChangeError("That commission rule was not found in the portal");
       return { ...modelOf(r), effective_from: day(r.effective_from), ended_on: day(r.ended_on) };
     }
+    case "doc_type.set": {
+      const all = (await portal("query", { op: "doc_types.list", args: {} }, actor)) as DocType[];
+      const t = all.find((x) => x.code === args.code);
+      return t ? { exists: true, label: t.label, description: t.description ?? null, is_mandatory: t.is_mandatory,
+        applies_to: t.applies_to ?? null, sort_order: t.sort_order, retired: t.retired_at != null } : { exists: false };
+    }
     case "institution.provision": {
       const apps = (await portal("query", { op: "access_requests.list", args: { status: "open" } }, actor)) as Application[];
       const a = apps.find((x) => x.request_id === args.request_id);
@@ -128,6 +146,20 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [{ field: "Fee", before: describeModel(s as ModelLike), after: describeModel(s as ModelLike) },
               { field: "In force from", before: String(s.effective_from), after: String(s.effective_from) },
               { field: "Ends on", before: s.ended_on ? String(s.ended_on) : "Open", after: day(args.ended_on) }];
+    case "doc_type.set": {
+      const had = s.exists === true;
+      const status = (retired: unknown) => (retired ? "Retired" : "In use");
+      return [
+        { field: "Document", before: had ? String(s.label) : "New document type", after: a("label") },
+        { field: "Code", before: had ? a("code") : null, after: a("code") },
+        { field: "Required to bid", before: had ? (s.is_mandatory ? "Yes" : "No (optional)") : null,
+          after: args.is_mandatory ? "Yes" : "No (optional)" },
+        { field: "Applies to", before: had ? appliesTo(s.applies_to) : null, after: appliesTo(args.applies_to) },
+        { field: "Description", before: had ? (s.description ? String(s.description) : "None") : null,
+          after: args.description ? String(args.description) : "None" },
+        { field: "Status", before: had ? status(s.retired) : null, after: status(args.retired) },
+      ];
+    }
     case "institution.provision":
       return [
         { field: "Application", before: APP_STATUS[String(s.status)] ?? String(s.status), after: "Provisioned" },
