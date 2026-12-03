@@ -10,7 +10,9 @@ export type Institution = {
 };
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
-  id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"; target_key: string; target_label: string;
+  id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
+    | "institution.provision";   // shown here once decided (created on the Applications page)
+  target_key: string; target_label: string;
   args: Record<string, unknown>; reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
   maker_email: string; checker_email: string | null; decision_note: string | null; decided_at: string | null;
   created_at: string; version: number;
