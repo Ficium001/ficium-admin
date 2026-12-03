@@ -14,7 +14,7 @@
  * and applied through portal-api only (signed + the approver's MFA token). The
  * admin-DB transaction spans the portal call: refused or unreachable portal =
  * rollback, nothing recorded as done. Commands are idempotent by command_id.
- * institution.invite_admin (a first admin for a bank that has none): after it
+ * institution.invite_admin (an admin for a bank with fewer than two; user changes are four-eyes): after it
  * commits, ficium-auth emails that admin a set-password link, as the approver.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";

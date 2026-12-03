@@ -6,7 +6,7 @@ export type Institution = {
   institution_id: string; name: string; legal_name: string; institution_type: string; country: string;
   onboarding_stage: string; approved: boolean; approved_at: string | null; suspended_at: string | null;
   suspension_reason: string | null; primary_contact_name: string | null; primary_contact_email: string | null;
-  created_at: string; active_members: number; entitlements: Entitlement[];
+  created_at: string; active_members: number; active_admins?: number; entitlements: Entitlement[];
 };
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
