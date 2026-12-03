@@ -8,8 +8,9 @@ const APP = "55555555-5555-4555-8555-555555555555";
 const CR = "77777777-7777-4777-8777-777777777777";
 const H = { authorization: "Bearer staff-token" };
 const post = (b: Record<string, unknown>) => ({ method: "POST", headers: H, body: b });
+const ADMINS = [{ name: "Ada Lovelace", email: "ada@zzbank.mu" }, { name: "Grace Hopper", email: "grace@zzbank.mu" }];
 const prov = { request_id: APP, reference: "AB12CD34EF", institution_name: "ZZ Bank", contract_reference: "MSA-2026-014",
-  deployment_model: "saas", reason: "Contract signed on 12 Nov, licence checked" };
+  deployment_model: "saas", reason: "Contract signed on 12 Nov, licence checked", admins: ADMINS };
 const OPEN = [{ request_id: APP, status: "approved", institution_name: "ZZ Bank", contact_name: "Ada Lovelace", contact_email: "ada@zzbank.mu" }];
 const port = (command: (c: any) => unknown = () => ({})) => fakePortal({ "access_requests.list": OPEN }, command);
 const handler = (db: any, portal: any = port(), invite: any = vi.fn(async () => ({ email_sent: true }))) =>
@@ -82,8 +83,9 @@ describe("/api/applications (portal admin site)", () => {
     expect(r.code).toBe(200);
     const params = db.calls[0]!.params as any[];
     expect(params.slice(0, 5)).toEqual(["institution.provision", APP, "ZZ Bank (AB12CD34EF)",
-      { request_id: APP, contract_reference: "MSA-2026-014", deployment_model: "saas" }, prov.reason]);
-    expect(params[6].rows).toContainEqual({ field: "First administrator", before: null, after: "Ada Lovelace (ada@zzbank.mu)" });
+      { request_id: APP, contract_reference: "MSA-2026-014", deployment_model: "saas", admins: ADMINS }, prov.reason]);
+    expect(params[6].rows).toContainEqual({ field: "Administrator (primary)", before: null, after: "Ada Lovelace (ada@zzbank.mu)" });
+    expect(params[6].rows).toContainEqual({ field: "Administrator", before: null, after: "Grace Hopper (grace@zzbank.mu)" });
     expect(params[6].rows).toContainEqual({ field: "Application", before: "Approved, awaiting contract", after: "Provisioned" });
     expect(portal.mock.calls.every((c: any[]) => c[0] === "query")).toBe(true); expect(invite).not.toHaveBeenCalled();
   });
@@ -142,16 +144,34 @@ describe("/api/applications (portal admin site)", () => {
   });
 
   it.each([
-    [{ second_admin_name: "Grace Hopper" }, "or neither"],
-    [{ second_admin_name: "G", second_admin_email: "g@zz.mu" }, "2-200"],
-    [{ second_admin_name: "Grace Hopper", second_admin_email: "nope" }, "not valid"],
-  ])("provision_request checks a second-admin correction %j", (over, msg) => {
+    [{ admins: undefined }, "List 2 to 10"],
+    [{ admins: [ADMINS[0]] }, "List 2 to 10"],
+    [{ admins: Array.from({ length: 11 }, (_, i) => ({ name: `Person ${i}`, email: `p${i}@zz.mu` })) }, "List 2 to 10"],
+    [{ admins: [ADMINS[0], { name: "G", email: "g@zz.mu" }] }, "Administrator 2: name"],
+    [{ admins: [ADMINS[0], { name: "Grace Hopper", email: "nope" }] }, "Administrator 2: email"],
+    [{ admins: [ADMINS[0], { name: "Ada Again", email: "ADA@zzbank.mu" }] }, "different person"],
+    [{ admins: "ada@zzbank.mu" }, "List 2 to 10"],
+  ])("provision_request checks the administrators %j", (over, msg) => {
     expect(() => buildProvision({ ...prov, ...over })).toThrow(msg);
   });
 
-  it("provision_request passes a valid second-admin correction to portal-api", () => {
-    const r = buildProvision({ ...prov, second_admin_name: " Grace Hopper ", second_admin_email: "Grace@ZZBank.mu" });
-    expect(r.args).toMatchObject({ second_admin_name: "Grace Hopper", second_admin_email: "grace@zzbank.mu" });
+  it("provision_request trims and lower-cases the administrators, first is listed first", () => {
+    const r = buildProvision({ ...prov, admins: [
+      { name: " Ada Lovelace ", email: "Ada@ZZBank.mu" }, { name: "Alan Turing", email: " ALAN@zzbank.mu" },
+      { name: "Grace Hopper", email: "grace@zzbank.mu" }] });
+    expect(r.args.admins).toEqual([{ name: "Ada Lovelace", email: "ada@zzbank.mu" },
+      { name: "Alan Turing", email: "alan@zzbank.mu" }, { name: "Grace Hopper", email: "grace@zzbank.mu" }]);
+  });
+
+  it("provision_approve invites every created administrator", async () => {
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } }, "api.change_request_record_result": { v: { id: CR } } });
+    const three = ["ada@zzbank.mu", "alan@zzbank.mu", "grace@zzbank.mu"];
+    const inv = vi.fn(async () => ({ email_sent: true }));
+    const { h } = handler(db, port(() => ({ admins: three.map((email) => ({ email })) })), inv);
+    const r = res();
+    await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
+    expect(inv.mock.calls.map((c: any[]) => c[1])).toEqual(three);
+    expect(r.body.invites).toHaveLength(3);
   });
 
   it("an invite failure after provisioning is reported, not hidden, and does not undo the bank", async () => {

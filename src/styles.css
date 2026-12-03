@@ -367,3 +367,11 @@ details.history ul { margin: 10px 0 0; padding-left: 18px; color: var(--slate); 
   .funnel-bar { grid-column: 1 / -1; grid-row: 2; }
   .funnel-note { grid-column: 1 / -1; }
 }
+
+/* Provisioning: the bank's administrators (2-10), one block each. */
+.confirm fieldset.admins { border: 1px solid var(--hairline); border-radius: 6px; padding: 12px; margin: 0; display: grid; gap: 12px; }
+.confirm fieldset.admins legend { font-weight: 600; font-size: 0.86rem; padding: 0 4px; }
+.confirm .admin-row { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
+.confirm .admin-row:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.confirm .admin-row button { justify-self: start; }
+.confirm fieldset.admins > button { justify-self: start; }
