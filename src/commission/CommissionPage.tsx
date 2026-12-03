@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { claims } from "../auth/client";
 import { load, ask, approve, reject, withdraw, scope, statement, statementCsv, preview, working, type View, type Rule, type ChangeRequest, type Statement } from "./api";
 import ChangeTable from "../shared/ChangeTable";
+import Decisions from "../shared/Decisions";
 import {
   BASES, BASIS_LABEL, BASIS_HINT, RATED, describeModel, shortModel, modelFromForm, pct,
   type Basis, type FeeForm, type ModelLike,
@@ -89,16 +90,12 @@ export default function CommissionPage() {
 
       <section className="history">
         <h2>Decisions</h2>
-        {decided.length === 0 ? <p className="muted">None yet. Every request and decision is logged with who made it and why.</p> : (
-          <ol>{decided.map((r) => (
-            <li key={r.id}>
-              <p><strong>{describe(r)}</strong>: {r.status}{r.checker_email ? ` by ${r.checker_email}` : ""} (asked by {r.maker_email})</p>
-              <p className="reason">“{r.decision_note ?? r.reason}”</p>
-              <ChangeTable r={r} decided />
-              {r.decided_at && <time dateTime={r.decided_at}>{fmt(r.decided_at)}</time>}
-            </li>))}
-          </ol>
-        )}
+        <Decisions empty="None yet. Every request and decision is logged with who made it and why."
+          items={decided.map((r) => ({
+            id: r.id, title: describe(r), when: r.decided_at, note: r.decision_note ?? r.reason,
+            outcome: `${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
+            body: <ChangeTable r={r} decided />,
+          }))} />
       </section>
     </main>
   );

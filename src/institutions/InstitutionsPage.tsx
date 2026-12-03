@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { claims } from "../auth/client";
 import { load, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module } from "./api";
 import ChangeTable from "../shared/ChangeTable";
+import Decisions from "../shared/Decisions";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 const describe = (r: ChangeRequest) =>
-  r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
+  r.op === "institution.provision" ? `Create ${r.target_label}`
+  : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
@@ -62,16 +64,12 @@ export default function InstitutionsPage() {
 
       <section className="history">
         <h2>Decisions</h2>
-        {decided.length === 0 ? <p className="muted">None yet. Every request and decision is logged with who made it and why.</p> : (
-          <ol>{decided.map((r) => (
-            <li key={r.id}>
-              <p><strong>{describe(r)}</strong>: {r.status}{r.checker_email ? ` by ${r.checker_email}` : ""} (asked by {r.maker_email})</p>
-              <p className="reason">“{r.decision_note ?? r.reason}”</p>
-              <ChangeTable r={r} decided />
-              {r.decided_at && <time dateTime={r.decided_at}>{fmt(r.decided_at)}</time>}
-            </li>))}
-          </ol>
-        )}
+        <Decisions empty="None yet. Every request and decision is logged with who made it and why."
+          items={decided.map((r) => ({
+            id: r.id, title: describe(r), when: r.decided_at, note: r.decision_note ?? r.reason,
+            outcome: `${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
+            body: <ChangeTable r={r} decided />,
+          }))} />
       </section>
     </main>
   );

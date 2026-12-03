@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Decisions from "../shared/Decisions";
 import { claims } from "../auth/client";
 import {
   loadOverview, loadDocuments, downloadLink, reviewDocument, askWaiver, approveWaiver, rejectWaiver, withdrawWaiver,
@@ -76,16 +77,11 @@ export default function CompliancePage() {
 
       <section className="history">
         <h2>Waiver decisions</h2>
-        {decided.length === 0 ? <p className="muted">None yet. Every request, approval and rejection is logged with who did it and why.</p> : (
-          <ol>{decided.map((r) => (
-            <li key={r.id}>
-              <p><strong>{r.institution_name}</strong>: {r.action === "grant" ? `waiver until ${day(r.waived_until!)}` : "revoke waiver"} {r.status}
-                {r.checker_email ? ` by ${r.checker_email}` : ""} (asked by {r.maker_email})</p>
-              <p className="reason">“{r.decision_note ?? r.reason}”</p>
-              {r.decided_at && <time dateTime={r.decided_at}>{fmt(r.decided_at)}</time>}
-            </li>))}
-          </ol>
-        )}
+        <Decisions empty="None yet. Every request, approval and rejection is logged with who did it and why."
+          items={decided.map((r) => ({
+            id: r.id, title: r.institution_name, when: r.decided_at, note: r.decision_note ?? r.reason,
+            outcome: `${r.action === "grant" ? `waiver until ${day(r.waived_until!)}` : "revoke waiver"} ${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
+          }))} />
       </section>
     </main>
   );

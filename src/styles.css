@@ -375,3 +375,12 @@ details.history ul { margin: 10px 0 0; padding-left: 18px; color: var(--slate); 
 .confirm .admin-row:last-of-type { border-bottom: 0; padding-bottom: 0; }
 .confirm .admin-row button { justify-self: start; }
 .confirm fieldset.admins > button { justify-self: start; }
+
+/* Decisions history: collapsed lines, open one to see why and what changed. */
+.decisions-tools { margin: 0 0 8px; }
+.decisions details > summary { cursor: pointer; list-style: none; padding: 6px 0; }
+.decisions details > summary::-webkit-details-marker { display: none; }
+.decisions details > summary::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--slate); transition: transform .15s; }
+.decisions details[open] > summary::before { transform: rotate(90deg); }
+.decisions details > summary:focus-visible { outline: 2px solid var(--ficium, #2a1fe6); outline-offset: 2px; border-radius: 4px; }
+.decisions .decision-body { padding: 4px 0 12px 1.1em; display: grid; gap: 8px; }
