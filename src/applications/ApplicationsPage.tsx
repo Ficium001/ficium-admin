@@ -15,8 +15,12 @@ const TYPE: Record<string, string> = {
   commercial_bank: "Commercial bank", fintech: "Fintech", micro_credit: "Micro-credit", leasing: "Leasing",
   insurance: "Insurance", cooperative: "Cooperative", other: "Other",
 };
-const inviteText = (i: Invite) => ("error" in i ? `The invitation was not sent: ${i.error}`
-  : i.email_sent ? "Invitation emailed to the new admin." : "The login exists but the email did not leave. Re-send it.");
+const inviteText = (i: Invite) => {
+  const who = i.email ? ` to ${i.email}` : " to the new admin";
+  return "error" in i ? `The invitation${who} was not sent: ${i.error}`
+    : i.email_sent ? `Invitation emailed${who}.` : `The login exists but the email${who} did not leave. Re-send it.`;
+};
+const invitesText = (r: { invite: Invite; invites?: Invite[] }) => (r.invites ?? [r.invite]).map(inviteText).join(" ");
 
 export default function ApplicationsPage() {
   const [which, setWhich] = useState<"open" | "closed">("open");
@@ -96,12 +100,13 @@ function Pending({ r, mine, onDone }: { r: ProvisionRequest; mine: boolean; onDo
       <div className="text">
         <h2>Create {r.target_label}</h2>
         <p>Contract {r.args.contract_reference} · {r.args.deployment_model} · asked by {r.maker_email} · {fmt(r.created_at)}</p>
+        {r.args.second_admin_email && <p>Second admin corrected to {r.args.second_admin_name} &lt;{r.args.second_admin_email}&gt;</p>}
         <p className="reason">“{r.reason}”</p>
         <ChangeTable r={r} />
       </div>
       <div className="confirm">
         {mine ? <p className="hint">You asked for this, so someone else must approve it.</p> : <>
-          <p className="consequence">Approving creates the bank (unapproved) and its first admin login, then emails that admin a set-password link.</p>
+          <p className="consequence">Approving creates the bank (unapproved) and its two admin logins, then emails each admin a set-password link.</p>
           <label htmlFor={`n-${r.id}`}>Note (required to reject)</label>
           <textarea id={`n-${r.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </>}
@@ -111,7 +116,7 @@ function Pending({ r, mine, onDone }: { r: ProvisionRequest; mine: boolean; onDo
             <button className="ghost" disabled={busy || note.trim().length < 10}
               onClick={() => run(async () => { await rejectProvision(r, note.trim()); return undefined; })}>Reject</button>
             <button className="primary" disabled={busy}
-              onClick={() => run(async () => inviteText((await approveProvision(r, note.trim())).invite))}>
+              onClick={() => run(async () => invitesText(await approveProvision(r, note.trim())))}>
               {busy ? "Working…" : "Approve and create"}
             </button>
           </>}
@@ -139,7 +144,9 @@ function Detail({ a, busy, onDone }: { a: Application; busy: boolean; onDone: (m
     <div className="confirm">
       <p>{TYPE[a.institution_type] ?? a.institution_type} · {a.country}{a.regulator ? ` · regulated by ${a.regulator}` : ""}{a.reg_number ? ` · reg. ${a.reg_number}` : ""}</p>
       {a.website && <p>Website: {a.website}</p>}
-      <p>Contact: {a.contact_name}{a.contact_role ? ` (${a.contact_role})` : ""} &lt;{a.contact_email}&gt;{a.contact_phone ? ` · ${a.contact_phone}` : ""}</p>
+      <p>First admin (contact): {a.contact_name}{a.contact_role ? ` (${a.contact_role})` : ""} &lt;{a.contact_email}&gt;{a.contact_phone ? ` · ${a.contact_phone}` : ""}</p>
+      <p>Second admin: {a.second_admin_email ? <>{a.second_admin_name} &lt;{a.second_admin_email}&gt;</> : <em>not given yet (add it when creating the bank)</em>}</p>
+      {a.admin_domain_warning && <p className="err" role="note">Check: {a.admin_domain_warning}</p>}
       {a.message && <p className="reason">“{a.message}”</p>}
       {a.review_note && <p className="consequence">Last note: “{a.review_note}”</p>}
       {a.status === "provisioned" && <p>Provisioned {a.provisioned_at ? fmt(a.provisioned_at) : ""} under contract {a.contract_reference}.</p>}
@@ -154,10 +161,11 @@ function Detail({ a, busy, onDone }: { a: Application; busy: boolean; onDone: (m
             {can("approved") && <button className="ghost" disabled={working} onClick={() => setForm("approved")}>Approve application</button>}
             {a.status === "approved" && <button className="primary" onClick={() => setForm("provision")}>Contract signed: create the bank</button>}
             {can("rejected") && <button className="ghost destructive-ghost" disabled={working} onClick={() => setForm("rejected")}>Reject</button>}
-            {a.status === "provisioned" && <button className="ghost" disabled={working} onClick={async () => {
-              setWorking(true); setErr("");
-              try { onDone(inviteText((await resendInvite(a.contact_email)).invite)); } catch (e) { setErr((e as Error).message); setWorking(false); }
-            }}>Re-send the admin's invitation</button>}
+            {a.status === "provisioned" && [a.contact_email, a.second_admin_email].filter((e): e is string => !!e).map((email) => (
+              <button key={email} className="ghost" disabled={working} onClick={async () => {
+                setWorking(true); setErr("");
+                try { onDone(inviteText({ email, ...(await resendInvite(email)).invite })); } catch (e) { setErr((e as Error).message); setWorking(false); }
+              }}>Re-send invitation to {email}</button>))}
           </div>}
     </div>
   );
@@ -191,14 +199,28 @@ function Provision({ a, onCancel, onDone }: { a: Application; onCancel: () => vo
   const [contract, setContract] = useState("");
   const [model, setModel] = useState("saas");
   const [reason, setReason] = useState("");
+  const [a2name, setA2name] = useState(a.second_admin_name ?? "");
+  const [a2email, setA2email] = useState(a.second_admin_email ?? "");
+  const changed = a2email.trim().toLowerCase() !== (a.second_admin_email ?? "") || a2name.trim() !== (a.second_admin_name ?? "");
+  const a2ok = a2name.trim().length >= 2 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a2email.trim())
+    && a2email.trim().toLowerCase() !== a.contact_email.toLowerCase();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   return (
     <form className="confirm" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
-      try { await askProvision(a, contract.trim(), model, reason.trim()); onDone(); } catch (x) { setErr((x as Error).message); setBusy(false); }
+      try {
+        await askProvision(a, contract.trim(), model, reason.trim(),
+          changed ? { name: a2name.trim(), email: a2email.trim().toLowerCase() } : undefined);
+        onDone();
+      } catch (x) { setErr((x as Error).message); setBusy(false); }
     }}>
-      <p className="consequence">Once a second admin approves, {a.institution_name} is created (unapproved, in onboarding) with {a.contact_email} as its first admin, who is emailed a set-password link.</p>
+      <p className="consequence">Once a second Ficium admin approves, {a.institution_name} is created (unapproved, in onboarding) with two admins, {a.contact_email} and the second admin below. Each is emailed a set-password link. A bank needs two: changes to its users are four-eyes.</p>
+      <label htmlFor="p-a2name">Second admin's name</label>
+      <input id="p-a2name" maxLength={200} value={a2name} onChange={(e) => setA2name(e.target.value)} />
+      <label htmlFor="p-a2email">Second admin's work email</label>
+      <input id="p-a2email" type="email" maxLength={254} value={a2email} onChange={(e) => setA2email(e.target.value)} />
+      {a2email.trim() && a2email.trim().toLowerCase() === a.contact_email.toLowerCase() && <p className="err">The second admin must be a different person from {a.contact_email}.</p>}
       <label htmlFor="p-contract">Signed contract reference</label>
       <input id="p-contract" maxLength={100} value={contract} onChange={(e) => setContract(e.target.value)} />
       <label htmlFor="p-model">Deployment</label>
@@ -213,7 +235,7 @@ function Provision({ a, onCancel, onDone }: { a: Application; onCancel: () => vo
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
         <button type="button" className="ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="submit" className="primary" disabled={busy || contract.trim().length < 3 || reason.trim().length < 10}>
+        <button type="submit" className="primary" disabled={busy || contract.trim().length < 3 || reason.trim().length < 10 || !a2ok}>
           {busy ? "Sending…" : "Send for approval"}
         </button>
       </div>

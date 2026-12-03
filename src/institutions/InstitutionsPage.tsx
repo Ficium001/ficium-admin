@@ -6,7 +6,7 @@ import ChangeTable from "../shared/ChangeTable";
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 const describe = (r: ChangeRequest) =>
-  r.op === "institution.invite_admin" ? `Invite a first admin to ${r.target_label}`
+  r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
@@ -136,7 +136,8 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
             {!inst.approved && <button className="ghost" onClick={() => setForm("approve")}>Ask to approve</button>}
             {inst.onboarding_stage !== "suspended" && <button className="ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
             <button className="ghost" onClick={() => setForm("module")}>Change a module</button>
-            {inst.active_members === 0 && <button className="ghost" onClick={() => setForm("admin")}>Invite a first admin</button>}
+            {(inst.active_admins ?? inst.active_members) < 2 && <button className="ghost" onClick={() => setForm("admin")}>
+              {(inst.active_admins ?? inst.active_members) === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
           </div>}
     </div>
   );

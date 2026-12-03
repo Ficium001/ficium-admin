@@ -113,7 +113,45 @@ describe("/api/applications (portal admin site)", () => {
     expect(r.code).toBe(200);
     expect(portal).toHaveBeenCalledWith("commands", command, "staff-token");
     expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ada@zzbank.mu");
-    expect(r.body).toEqual({ request: { id: CR, status: "approved" }, provisioned: result, invite: { email_sent: true } });
+    expect(r.body).toEqual({ request: { id: CR, status: "approved" }, provisioned: result,
+      invite: { email: "ada@zzbank.mu", email_sent: true }, invites: [{ email: "ada@zzbank.mu", email_sent: true }] });
+  });
+
+  it("provision_approve invites BOTH administrators (user changes are four-eyes)", async () => {
+    const command = { op: "institution.provision", command_id: CR, args: { request_id: APP } };
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: CR } } });
+    const result = { institution_id: "i", admin_email: "ada@zzbank.mu",
+      admins: [{ email: "ada@zzbank.mu", primary: true }, { email: "grace@zzbank.mu", primary: false }] };
+    const { h, invite } = handler(db, port(() => result));
+    const r = res();
+    await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
+    expect(invite.mock.calls.map((c: any[]) => c[1])).toEqual(["ada@zzbank.mu", "grace@zzbank.mu"]);
+    expect(r.body.invites).toHaveLength(2);
+  });
+
+  it("one failed invite does not stop the other", async () => {
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } }, "api.change_request_record_result": { v: { id: CR } } });
+    const inv = vi.fn(async (_a: string, email: string) => {
+      if (email === "ada@zzbank.mu") throw new InviteError(502, "not sent");
+      return { email_sent: true };
+    });
+    const { h } = handler(db, port(() => ({ admins: [{ email: "ada@zzbank.mu" }, { email: "grace@zzbank.mu" }] })), inv);
+    const r = res();
+    await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
+    expect(r.body.invites).toEqual([{ email: "ada@zzbank.mu", error: "not sent" }, { email: "grace@zzbank.mu", email_sent: true }]);
+  });
+
+  it.each([
+    [{ second_admin_name: "Grace Hopper" }, "or neither"],
+    [{ second_admin_name: "G", second_admin_email: "g@zz.mu" }, "2-200"],
+    [{ second_admin_name: "Grace Hopper", second_admin_email: "nope" }, "not valid"],
+  ])("provision_request checks a second-admin correction %j", (over, msg) => {
+    expect(() => buildProvision({ ...prov, ...over })).toThrow(msg);
+  });
+
+  it("provision_request passes a valid second-admin correction to portal-api", () => {
+    const r = buildProvision({ ...prov, second_admin_name: " Grace Hopper ", second_admin_email: "Grace@ZZBank.mu" });
+    expect(r.args).toMatchObject({ second_admin_name: "Grace Hopper", second_admin_email: "grace@zzbank.mu" });
   });
 
   it("an invite failure after provisioning is reported, not hidden, and does not undo the bank", async () => {
@@ -123,7 +161,7 @@ describe("/api/applications (portal admin site)", () => {
     const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
     expect(r.code).toBe(200);
-    expect(r.body.invite).toEqual({ error: "Couldn't reach the sign-in service. The invitation was not sent" });
+    expect(r.body.invite).toEqual({ email: "ada@zzbank.mu", error: "Couldn't reach the sign-in service. The invitation was not sent" });
     expect(db.calls.some((c) => c.sql.includes("record_result"))).toBe(true);
   });
 

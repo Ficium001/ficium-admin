@@ -66,9 +66,19 @@ export function buildProvision(b: Record<string, unknown>) {
   need(contract.length >= 3 && contract.length <= 100, "Enter the signed contract's reference (3-100 characters)");
   need(MODELS.has(model), "deployment_model must be saas, paas or on_prem");
   need(reason.length >= 10, "Give a reason of at least 10 characters");
+  // Optional correction of the second administrator (portal-api checks it differs from the first).
+  const a2name = str(b.second_admin_name), a2email = str(b.second_admin_email).toLowerCase();
+  need(!a2name === !a2email, "Give both the second administrator's name and email, or neither");
+  if (a2email) {
+    need(a2name.length >= 2 && a2name.length <= 200, "second_admin_name must be 2-200 characters");
+    need(EMAIL.test(a2email) && a2email.length <= 254, "second_admin_email is not valid");
+  }
   return {
     key: rid, label: `${name} (${ref})`, reason,
-    args: { request_id: rid, contract_reference: contract, deployment_model: model },
+    args: {
+      request_id: rid, contract_reference: contract, deployment_model: model,
+      ...(a2email ? { second_admin_name: a2name, second_admin_email: a2email } : {}),
+    },
   };
 }
 
@@ -137,14 +147,20 @@ export function makeHandler(deps: Deps) {
             const request = (await q("select api.change_request_record_result($1, $2) as v", [id, { data: result }])).rows[0]?.v;
             return { request, result };
           });
-          // Committed. Now the invitation; a failure here leaves a bank whose admin can be re-invited.
-          let invite: { email_sent: boolean } | { error: string };
-          try {
-            invite = await deps.invite(`Bearer ${actor}`, String(result?.admin_email ?? ""));
-          } catch (e) {
-            invite = { error: e instanceof Error ? e.message : "The invitation was not sent" };
+          // Committed. Now one invitation per administrator (a bank has two: user changes are
+          // four-eyes). A failure leaves that admin re-invitable; the other invite still goes.
+          const emails: string[] = Array.isArray(result?.admins)
+            ? result.admins.map((a: { email?: unknown }) => String(a?.email ?? ""))
+            : [String(result?.admin_email ?? "")];
+          const invites: Array<{ email: string } & ({ email_sent: boolean } | { error: string })> = [];
+          for (const email of emails.filter(Boolean)) {
+            try {
+              invites.push({ email, ...(await deps.invite(`Bearer ${actor}`, email)) });
+            } catch (e) {
+              invites.push({ email, error: e instanceof Error ? e.message : "The invitation was not sent" });
+            }
           }
-          return res.status(200).json({ request, provisioned: result, invite });
+          return res.status(200).json({ request, provisioned: result, invite: invites[0], invites });
         }
         case "provision_reject": {
           const id = uuid(b.id, "id"), v = version(b.version), note = str(b.note);
