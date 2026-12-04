@@ -38,5 +38,6 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0012_credentials", checksum: "72a38baf9f6ca96ec053f8ffefa987b3c7205c616bec1a32090fcbe886e9bc3d" },
     { version: "0013_incidents", checksum: "93b825135c2a7354f24182676ce90fa8f459ebc3bbd6c2bff95a1716febfe941" },
     { version: "0014_team_four_eyes", checksum: "c78369a9075b98b32a8c2f333465913226ada8df82f4963ed42e14d02fe0c987" },
+    { version: "0015_compliance_documents", checksum: "5a4da8416c73af88a967dd2b3dcb906edb82269211528684f1a7f9282ebfbc14" },
   ],
 };

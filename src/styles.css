@@ -384,3 +384,7 @@ details.history ul { margin: 10px 0 0; padding-left: 18px; color: var(--slate); 
 .decisions details[open] > summary::before { transform: rotate(90deg); }
 .decisions details > summary:focus-visible { outline: 2px solid var(--ficium, #2a1fe6); outline-offset: 2px; border-radius: 4px; }
 .decisions .decision-body { padding: 4px 0 12px 1.1em; display: grid; gap: 8px; }
+
+/* Checkbox rows in forms (required-document editor). */
+.confirm label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.confirm label.check input { width: auto; }

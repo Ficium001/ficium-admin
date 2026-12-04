@@ -51,4 +51,8 @@ describe("admin menu", () => {
     expect(text(html)).toMatch(/^Ficium (App|Portal) admin Menu Banks · Commission/);
     expect(renderToStaticMarkup(<Sidebar nav={PORTAL_NAV} current="commission" initiallyOpen />)).toContain('class="sidebar open"');
   });
+
+  it("Compliance sits with the banks", () => {
+    expect(locate("compliance", PORTAL_NAV)).toEqual({ group: "Banks", label: "Compliance" });
+  });
 });
