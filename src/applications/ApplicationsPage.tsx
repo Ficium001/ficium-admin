@@ -152,7 +152,7 @@ function Detail({ a, busy, onDone }: { a: Application; busy: boolean; onDone: (m
   };
   return (
     <div className="confirm">
-      <p>{TYPE[a.institution_type] ?? a.institution_type} · {a.country}{a.regulator ? ` · regulated by ${a.regulator}` : ""}{a.reg_number ? ` · reg. ${a.reg_number}` : ""}</p>
+      <p>{TYPE[a.institution_type] ?? a.institution_type} · {a.country}{a.regulator ? ` · regulated by ${regulatorLabel(a)}` : ""}{a.reg_number ? ` · reg. ${a.reg_number}` : ""}</p>
       {a.website && <p>Website: {a.website}</p>}
       <p>Applicant (first admin): {a.contact_name}{a.contact_role ? ` (${a.contact_role})` : ""} &lt;{a.contact_email}&gt;{a.contact_phone ? ` · ${a.contact_phone}` : ""}</p>
       <p>Second admin: {a.second_admin_email ? <>{a.second_admin_name} &lt;{a.second_admin_email}&gt;</> : <em>not given yet (add it when creating the bank)</em>}</p>
@@ -207,6 +207,10 @@ function Note({ a, to, onCancel, onDone }: { a: Application; to: Status; onCance
 }
 
 /** What is wrong with administrator i (null = fine). Names and emails already trimmed/lower-cased. */
+/** "Bank of Mauritius (BOM)"; the code alone if the name didn't come back (portal db/097). */
+export const regulatorLabel = (a: Pick<Application, "regulator" | "regulator_name">) =>
+  a.regulator_name ? `${a.regulator_name} (${a.regulator})` : (a.regulator ?? "");
+
 export function adminProblem(list: Admin[], i: number): string | null {
   const x = list[i]!;
   if (!x.name && !x.email) return "Enter a name and a work email";
