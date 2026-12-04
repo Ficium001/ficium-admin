@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Provision, adminProblem, adminsValid } from "./ApplicationsPage";
+import { Provision, adminProblem, adminsValid, regulatorLabel } from "./ApplicationsPage";
 import type { Application } from "./api";
 
 const app = (over: Partial<Application> = {}): Application => ({
@@ -44,5 +44,13 @@ describe("Creating the bank: its administrators", () => {
     expect(adminsValid([ADA, GRACE])).toBe(true);
     expect(adminsValid([ADA, GRACE, { name: "Alan Turing", email: "alan@zzbank.mu" }])).toBe(true);
     expect(adminsValid(Array.from({ length: 11 }, (_, i) => ({ name: `Person ${i}`, email: `p${i}@zz.mu` })))).toBe(false);
+  });
+});
+
+describe("Regulator", () => {
+  it("shows the catalog name with its code", () => {
+    expect(regulatorLabel({ regulator: "BOM", regulator_name: "Bank of Mauritius" })).toBe("Bank of Mauritius (BOM)");
+    expect(regulatorLabel({ regulator: "BOM", regulator_name: null })).toBe("BOM");
+    expect(regulatorLabel({ regulator: null })).toBe("");
   });
 });

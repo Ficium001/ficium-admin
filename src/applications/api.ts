@@ -4,7 +4,7 @@ import { apiFetch } from "../auth/client";
 export type Status = "submitted" | "in_review" | "info_requested" | "approved" | "rejected" | "provisioned";
 export type Application = {
   request_id: string; reference: string; institution_name: string; institution_type: string; country: string;
-  reg_number: string | null; regulator: string | null; website: string | null;
+  reg_number: string | null; regulator: string | null; regulator_name?: string | null; website: string | null;
   contact_name: string; contact_email: string; contact_phone: string | null; contact_role: string | null;
   second_admin_name: string | null; second_admin_email: string | null; admin_domain_warning: string | null;
   provisioned_admins: Admin[] | null;
