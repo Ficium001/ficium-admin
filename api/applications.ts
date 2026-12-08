@@ -25,7 +25,8 @@
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
-import { inviteInstitutionAdmin, InviteError, type InviteResult } from "./_lib/institution-invite.js";
+import { inviteInstitutionAdmin, invitesSentByPortal, InviteError, type InviteResult } from "./_lib/institution-invite.js";
+import { randomUUID } from "node:crypto";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
 
@@ -155,6 +156,9 @@ export function makeHandler(deps: Deps) {
           const emails: string[] = Array.isArray(result?.admins)
             ? result.admins.map((a: { email?: unknown }) => String(a?.email ?? ""))
             : [String(result?.admin_email ?? "")];
+          // Keycloak: portal-api already emailed them; report what it says, ask nobody else.
+          const sent = invitesSentByPortal(result);
+          if (sent) return res.status(200).json({ request, provisioned: result, invite: sent[0], invites: sent });
           const invites: Array<{ email: string } & ({ email_sent: boolean } | { error: string })> = [];
           for (const email of emails.filter(Boolean)) {
             try {
@@ -181,7 +185,19 @@ export function makeHandler(deps: Deps) {
         case "resend_invite": {
           const email = str(b.email).toLowerCase();
           need(EMAIL.test(email) && email.length <= 254, "email is not valid");
+          const institution_id = b.institution_id == null ? null : uuid(b.institution_id, "institution_id");
           await deps.withAdmin(staff, meta, async (q) => { await q("select api.require_permission('applications.review')"); });
+          // Keycloak: portal-api re-sends (it owns the login). It answers 409 identity_mode
+          // where ficium-auth still owns sign-in; then ficium-auth re-sends, as before.
+          if (institution_id) {
+            try {
+              const r = await deps.portal("commands", { op: "institution.resend_invite", command_id: randomUUID(),
+                args: { institution_id, email } }, actor);
+              return res.status(200).json({ invite: { email_sent: r?.email_sent === true } });
+            } catch (e) {
+              if (!(e instanceof PortalApiError && e.code === "identity_mode")) throw e;
+            }
+          }
           return res.status(200).json({ invite: await deps.invite(`Bearer ${actor}`, email) });
         }
         default:

@@ -32,3 +32,21 @@ export async function inviteInstitutionAdmin(
   const status = ([400, 403, 404, 409, 429] as const).find((s) => s === r.status) ?? (r.status === 422 ? 400 : 502);
   throw new InviteError(status, msg);
 }
+
+/**
+ * Keycloak mode: portal-api has ALREADY emailed the set-password links (after its command
+ * committed, ADR 0008) and says so with identity: "keycloak". Then ficium-auth must not
+ * be asked: it holds no login for these people. Returns null in ficium-auth mode.
+ */
+export type SentInvite = { email: string } & ({ email_sent: boolean } | { error: string });
+
+export function invitesSentByPortal(result: unknown): SentInvite[] | null {
+  const r = result as { identity?: unknown; invites?: unknown } | null;
+  if (r?.identity !== "keycloak") return null;
+  const list = Array.isArray(r.invites) ? r.invites : [];
+  return list.map((i: { email?: unknown; email_sent?: unknown; error?: unknown }) => {
+    const email = String(i?.email ?? "");
+    return i?.email_sent === true ? { email, email_sent: true }
+      : { email, error: typeof i?.error === "string" ? `the email could not be sent (${i.error}). Re-send it` : "the email could not be sent. Re-send it" };
+  });
+}

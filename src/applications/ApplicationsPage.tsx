@@ -175,7 +175,7 @@ function Detail({ a, busy, onDone }: { a: Application; busy: boolean; onDone: (m
             {a.status === "provisioned" && createdAdmins(a).map((email) => (
               <button key={email} className="ghost" disabled={working} onClick={async () => {
                 setWorking(true); setErr("");
-                try { onDone(inviteText({ email, ...(await resendInvite(email)).invite })); } catch (e) { setErr((e as Error).message); setWorking(false); }
+                try { onDone(inviteText({ email, ...(await resendInvite(email, a.institution_id)).invite })); } catch (e) { setErr((e as Error).message); setWorking(false); }
               }}>Re-send invitation to {email}</button>))}
           </div>}
     </div>

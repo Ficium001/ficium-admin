@@ -216,4 +216,52 @@ describe("/api/applications (portal admin site)", () => {
     await h(post({ action: "resend_invite", email: "ada@zzbank.mu" }), r);
     expect(r.code).toBe(409); expect(r.body.error).toContain("already active");
   });
+
+  describe("Keycloak mode (portal-api owns sign-in)", () => {
+    const INST = "88888888-8888-4888-8888-888888888888";
+    it("provision_approve reports the invites portal-api sent and never asks ficium-auth", async () => {
+      const command = { op: "institution.provision", command_id: CR, maker_sub: "m", args: { request_id: APP } };
+      const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: CR } } });
+      const result = { institution_id: INST, identity: "keycloak",
+        invites: [{ email: "ada@zzbank.mu", email_sent: true }, { email: "grace@zzbank.mu", email_sent: false, error: "email_not_sent" }] };
+      const { h, invite } = handler(db, port(() => result)); const r = res();
+      await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
+      expect(r.code).toBe(200);
+      expect(invite).not.toHaveBeenCalled();
+      expect(r.body.invites[0]).toEqual({ email: "ada@zzbank.mu", email_sent: true });
+      expect(r.body.invites[1].email).toBe("grace@zzbank.mu");
+      expect(r.body.invites[1].error).toContain("Re-send");
+    });
+
+    it("resend_invite goes to portal-api institution.resend_invite when the bank is known", async () => {
+      const db = fakeAdmin();
+      const p = port((c) => { expect(c.op).toBe("institution.resend_invite"); return { email_sent: true }; });
+      const { h, portal, invite } = handler(db, p); const r = res();
+      await h(post({ action: "resend_invite", email: "Ada@ZZBank.mu", institution_id: INST }), r);
+      expect(r.code).toBe(200);
+      expect(r.body).toEqual({ invite: { email_sent: true } });
+      expect(portal).toHaveBeenCalledWith("commands",
+        expect.objectContaining({ op: "institution.resend_invite", args: { institution_id: INST, email: "ada@zzbank.mu" } }), "staff-token");
+      expect(invite).not.toHaveBeenCalled();
+      expect(db.calls[0]!.sql).toContain("api.require_permission('applications.review')");
+    });
+
+    it("resend_invite falls back to ficium-auth when portal-api says sign-in is not Keycloak", async () => {
+      const db = fakeAdmin();
+      const p = port(() => { throw new PortalApiError(409, "identity_mode", "ficium-auth re-sends"); });
+      const { h, invite } = handler(db, p); const r = res();
+      await h(post({ action: "resend_invite", email: "ada@zzbank.mu", institution_id: INST }), r);
+      expect(r.code).toBe(200);
+      expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ada@zzbank.mu");
+    });
+
+    it("resend_invite surfaces any other portal-api refusal (e.g. already active)", async () => {
+      const db = fakeAdmin();
+      const p = port(() => { throw new PortalApiError(409, "already_active", "That person has already set a password."); });
+      const { h, invite } = handler(db, p); const r = res();
+      await h(post({ action: "resend_invite", email: "ada@zzbank.mu", institution_id: INST }), r);
+      expect(r.code).toBe(409); expect(r.body.error).toContain("already set a password");
+      expect(invite).not.toHaveBeenCalled();
+    });
+  });
 });
