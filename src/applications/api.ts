@@ -44,4 +44,5 @@ export const approveProvision = (r: ProvisionRequest, note: string) =>
   post<{ invite: Invite; invites?: Invite[] }>("provision_approve", { id: r.id, version: r.version, note });
 export const rejectProvision = (r: ProvisionRequest, note: string) => post("provision_reject", { id: r.id, version: r.version, note });
 export const withdrawProvision = (r: ProvisionRequest) => post("provision_withdraw", { id: r.id, version: r.version });
-export const resendInvite = (email: string) => post<{ invite: Invite }>("resend_invite", { email });
+export const resendInvite = (email: string, institution_id: string | null) =>
+  post<{ invite: Invite }>("resend_invite", { email, institution_id });

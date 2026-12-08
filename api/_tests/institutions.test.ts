@@ -142,4 +142,15 @@ describe("/api/institutions (portal admin site)", () => {
     await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: portal(), invite })(post({ action: "approve", id: REQ, version: 1 }), r);
     expect(r.code).toBe(200); expect(invite).not.toHaveBeenCalled();
   });
+
+  it("approving invite_admin in Keycloak mode reports portal-api's email and never asks ficium-auth", async () => {
+    const command = { op: "institution.invite_admin", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
+    const p = portal({ admin_email: "ops@mcb.mu", identity: "keycloak", invites: [{ email: "ops@mcb.mu", email_sent: true }] });
+    const invite = vi.fn(); const r = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p, invite })(post({ action: "approve", id: REQ, version: 1 }), r);
+    expect(r.code).toBe(200);
+    expect(invite).not.toHaveBeenCalled();
+    expect(r.body.invite).toEqual({ email_sent: true });
+  });
 });

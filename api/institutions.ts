@@ -20,7 +20,7 @@
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
-import { inviteInstitutionAdmin, type InviteResult } from "./_lib/institution-invite.js";
+import { inviteInstitutionAdmin, invitesSentByPortal, type InviteResult } from "./_lib/institution-invite.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
 
@@ -139,6 +139,12 @@ export function makeHandler(deps: Deps) {
             return { out, op: a.command?.op as string | undefined, result };
           });
           if (op !== "institution.invite_admin") return res.status(200).json({ request: out });
+          // Keycloak: portal-api already emailed the link after its command committed.
+          const sent = invitesSentByPortal(result);
+          if (sent) {
+            const { email: _e, ...invite } = sent[0] ?? { email: "", error: "portal-api reported no invitation" };
+            return res.status(200).json({ request: out, invite });
+          }
           // Committed. Now the invitation; a failure here leaves a login that can be re-invited.
           let invite: { email_sent: boolean } | { error: string };
           try {
