@@ -1,0 +1,40 @@
+# Staff sign-in through Keycloak (ADR 0008 step 3)
+
+Staff sign in to both admin sites through Keycloak realm `ficium-staff`:
+password, then a **passkey** (required, no code fallback). Off until configured;
+ficium-auth keeps working alongside until the switch.
+
+## How it fits
+
+| Part | What it does |
+| --- | --- |
+| `worker/index.ts` (each site's Worker) | `/sso/login`, `/sso/callback`, `/sso/refresh`, `/sso/logout`. PKCE S256; refresh token in a sealed `__Host-fa-rt` cookie; refuses a sign-in without `amr` `hwk`. `/sso`, not `/auth`: the Tunnel still sends `/auth/*` to ficium-auth. |
+| `src/auth` | `config.js` `auth: "keycloak"` shows one Sign in button; the page keeps only the 5-minute access token. |
+| `api/_lib/access.ts` | Accepts a staff token only from realm `ficium-staff`, with this API's audience, from this site's client (`azp`), with a passkey (`hwk`), for a verified `@ficium.net` email. Subject `keycloak:<sub>`. |
+
+## Settings
+
+**Doppler `ficium-admin/uat` → GitHub environment `uat`** (deploy job):
+
+| Name | Value |
+| --- | --- |
+| `ADMIN_APP_KC_CLIENT_SECRET` | Keycloak → ficium-staff → Clients → `ficium-admin-app` → Credentials |
+| `ADMIN_PORTAL_KC_CLIENT_SECRET` | same for `ficium-admin-portal` |
+| `ADMIN_APP_SESSION_KEY`, `ADMIN_PORTAL_SESSION_KEY` | each: base64 of 32 random bytes (44 characters ending in `=`), different per site |
+| `ADMIN_AUTH` | empty (ficium-auth) or `keycloak` |
+
+**Railway, each admin API** (Doppler `admin-app-api/uat`, `admin-portal-api/uat`):
+
+| Name | admin-app-api | admin-portal-api |
+| --- | --- | --- |
+| `KC_STAFF_ISSUER` | `https://identity-uat.ficium.net/realms/ficium-staff` | same |
+| `KC_STAFF_AUDIENCE` | `ficium-admin-app-api` | `ficium-admin-portal-api` |
+| `KC_STAFF_CLIENT` | `ficium-admin-app` | `ficium-admin-portal` |
+| `KEYCLOAK_INTERNAL_URL` | `http://ficium-identity.railway.internal:8080` | same |
+
+## Switch order
+
+1. API settings above (both APIs then accept Keycloak and ficium-auth tokens).
+2. Worker secrets in Doppler; deploy (sign-in mode still ficium-auth).
+3. Each staff member: Keycloak staff account (verified email), two passkeys; their admin-DB login re-linked to `keycloak:<sub>` by a reviewed migration.
+4. `ADMIN_AUTH=keycloak`; deploy. Undo = clear it and redeploy.

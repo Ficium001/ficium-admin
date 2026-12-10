@@ -2,7 +2,7 @@ import { SITE_NAME } from "../site";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AuthFailure, changePassword, enrolConfirm, enrolStart, forgotPassword, hasMfa, isSignedIn,
-  login, onAuthChange, refresh, strongPassword, verifyMfa,
+  login, onAuthChange, refresh, startKeycloakSignIn, strongPassword, usesKeycloak, verifyMfa,
 } from "./client";
 
 type View =
@@ -13,6 +13,45 @@ const routeAfterToken = (mustChange = false): View =>
   !isSignedIn() ? { v: "signin" } : mustChange ? { v: "password" } : hasMfa() ? { v: "in" } : { v: "enrol" };
 
 export default function Gate({ children }: { children: ReactNode }) {
+  return usesKeycloak() ? <KeycloakGate>{children}</KeycloakGate> : <FiciumAuthGate>{children}</FiciumAuthGate>;
+}
+
+/** Why the Worker sent us back without a session (/?signin_error=…). */
+const SIGNIN_ERRORS: Record<string, string> = {
+  passkey_required: "Sign-in needs your passkey. Use the passkey you registered for Ficium.",
+  signin_cancelled: "Sign-in was cancelled.",
+  signin_expired: "Sign-in took too long. Try again.",
+  signin_failed: "Sign-in could not be completed. Try again.",
+  signin_unavailable: "The sign-in service is unavailable. Try again shortly.",
+};
+
+/**
+ * Keycloak: one button. Password and passkey are entered on Keycloak's page;
+ * account set-up, password reset and passkey registration happen there too.
+ */
+function KeycloakGate({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<"loading" | "out" | "in">("loading");
+  const error = new URLSearchParams(location.search).get("signin_error");
+  useEffect(() => { refresh().then(() => setState(isSignedIn() && hasMfa() ? "in" : "out")); }, []);
+  useEffect(() => onAuthChange(() => setState(isSignedIn() && hasMfa() ? "in" : "out")), []);
+
+  if (state === "loading") return <main className="shell"><p className="muted">Checking your session…</p></main>;
+  if (state === "in") return <>{children}</>;
+  return (
+    <main className="shell auth">
+      <h1>{SITE_NAME}</h1>
+      <section className="panel form">
+        {error && <p className="err" role="alert">{SIGNIN_ERRORS[error] ?? SIGNIN_ERRORS.signin_failed}</p>}
+        <div className="actions">
+          <button className="primary" onClick={() => startKeycloakSignIn("/")}>Sign in</button>
+        </div>
+        <p className="hint">Ficium staff only. You will need your password and your passkey.</p>
+      </section>
+    </main>
+  );
+}
+
+function FiciumAuthGate({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>({ v: "loading" });
   useEffect(() => { refresh().then(() => setView(routeAfterToken())); }, []);
   useEffect(() => onAuthChange(() => setView((cur) =>

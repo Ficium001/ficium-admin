@@ -1,4 +1,8 @@
-// Admin frontends on Cloudflare Workers (static assets only, no code).
+// Admin frontends on Cloudflare Workers. The site is static assets; the only
+// code is worker/index.ts, which runs for /sso/* alone (staff sign-in through
+// Keycloak, ADR 0008 step 3). KC_ISSUER and KC_CLIENT_ID are public (below);
+// KC_CLIENT_SECRET and SESSION_KEY are Worker secrets set by the deploy job
+// from Doppler, one pair per site. Until both exist, /sso/* answers 404.
 // One build, four Workers: {app, portal} x {uat, prd}. Deploy one with
 //   ADMIN_SITE=app npm run deploy -- --env app-uat
 //
@@ -10,28 +14,47 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ficium-admin",
   "compatibility_date": "2026-11-01",
+  "main": "worker/index.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/sso/*"]
   },
   "workers_dev": false,
   "preview_urls": false,
   "env": {
     "app-uat": {
       "name": "ficium-admin-app-uat",
-      "routes": [{ "pattern": "admin-app-uat.ficium.net/*", "zone_name": "ficium.net" }]
+      "routes": [{ "pattern": "admin-app-uat.ficium.net/*", "zone_name": "ficium.net" }],
+      "vars": {
+        "KC_ISSUER": "https://identity-uat.ficium.net/realms/ficium-staff",
+        "KC_CLIENT_ID": "ficium-admin-app"
+      }
     },
     "portal-uat": {
       "name": "ficium-admin-portal-uat",
-      "routes": [{ "pattern": "admin-portal-uat.ficium.net/*", "zone_name": "ficium.net" }]
+      "routes": [{ "pattern": "admin-portal-uat.ficium.net/*", "zone_name": "ficium.net" }],
+      "vars": {
+        "KC_ISSUER": "https://identity-uat.ficium.net/realms/ficium-staff",
+        "KC_CLIENT_ID": "ficium-admin-portal"
+      }
     },
     "app-prd": {
       "name": "ficium-admin-app-prd",
-      "routes": [{ "pattern": "admin-app.ficium.net/*", "zone_name": "ficium.net" }]
+      "routes": [{ "pattern": "admin-app.ficium.net/*", "zone_name": "ficium.net" }],
+      "vars": {
+        "KC_ISSUER": "https://identity.ficium.net/realms/ficium-staff",
+        "KC_CLIENT_ID": "ficium-admin-app"
+      }
     },
     "portal-prd": {
       "name": "ficium-admin-portal-prd",
-      "routes": [{ "pattern": "admin-portal.ficium.net/*", "zone_name": "ficium.net" }]
+      "routes": [{ "pattern": "admin-portal.ficium.net/*", "zone_name": "ficium.net" }],
+      "vars": {
+        "KC_ISSUER": "https://identity.ficium.net/realms/ficium-staff",
+        "KC_CLIENT_ID": "ficium-admin-portal"
+      }
     }
   }
 }
