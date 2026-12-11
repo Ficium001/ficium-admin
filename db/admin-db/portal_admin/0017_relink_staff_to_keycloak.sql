@@ -11,6 +11,8 @@
 -- written to the hash-chained audit log. Undo: the old subjects are in the audit
 -- entries (before), restorable by a further reviewed file.
 -- =============================================================================
+SET LOCAL ROLE portal_admin_owner;
+SET LOCAL search_path = pg_catalog;
 DO $$
 DECLARE
   r record;

@@ -5,6 +5,8 @@
 -- forms are accepted while staff move; portal-api compares maker_sub with the
 -- verified actor token's sub, which carries the same UUID either way.
 -- =============================================================================
+SET LOCAL ROLE portal_admin_owner;
+SET LOCAL search_path = pg_catalog;
 CREATE OR REPLACE FUNCTION iam.portal_subject(p_admin uuid) RETURNS uuid
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog AS $$
 DECLARE s text;
