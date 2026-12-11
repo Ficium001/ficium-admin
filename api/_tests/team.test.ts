@@ -8,10 +8,11 @@ const inv = { email: "ana@ficium.net", display_name: "Ana", username: "ana", rol
 const post = (b: unknown) => ({ method: "POST", headers: { authorization: "Bearer caller-token" }, body: b });
 
 const POLICY = { mode: "passkey_only", flow: "staff passkey", passkey_user_verification: "required", passkey_discoverable: true, session_hours: 8 } as const;
-const deps = (db: ReturnType<typeof fakeAdmin>, x: Partial<Record<"provision" | "reset" | "lookup" | "signInPolicy", any>> = {}) => ({
+const deps = (db: ReturnType<typeof fakeAdmin>, x: Partial<Record<"provision" | "reset" | "lookup" | "signInPolicy" | "signOut", any>> = {}) => ({
   requireStaff: staffOk(), withAdmin: db.withAdmin,
   provision: x.provision ?? vi.fn(), reset: x.reset ?? vi.fn(), lookup: x.lookup ?? vi.fn(async () => []),
   signInPolicy: x.signInPolicy ?? vi.fn(async () => POLICY),
+  signOut: x.signOut ?? vi.fn(async () => true),
 });
 
 describe("/api/team sign-in mode (read-only)", () => {
@@ -39,6 +40,22 @@ describe("/api/team sign-in mode (read-only)", () => {
     const r = res();
     await makeHandler(deps(fakeAdmin({})))(post({ action: "set_sign_in_mode", mode: "password_and_passkey" }), r);
     expect(r.code).toBe(400);
+  });
+});
+
+describe("/api/team suspend ends sign-in sessions", () => {
+  const sus = { action: "set_status", id: ID, status: "suspended", version: 3, reason: "Laptop reported stolen today" };
+  it("after the status change, the person's sessions end", async () => {
+    const signOut = vi.fn(async () => true);
+    const r = res();
+    await makeHandler(deps(fakeAdmin({ "api.iam_set_status": { a: { id: ID, email: "ana@ficium.net", status: "suspended" } } }), { signOut }))(post(sus), r);
+    expect(r.code).toBe(200); expect(signOut).toHaveBeenCalledWith("ana@ficium.net"); expect(r.body.signed_out).toBe(true); expect(r.body.signout_error).toBeUndefined();
+  });
+  it("Keycloak down: the suspension still stands and the page is told", async () => {
+    const r = res();
+    await makeHandler(deps(fakeAdmin({ "api.iam_set_status": { a: { id: ID, email: "ana@ficium.net", status: "suspended" } } }),
+      { signOut: vi.fn(async () => { throw new Error("Couldn't reach Keycloak"); }) }))(post(sus), r);
+    expect(r.code).toBe(200); expect(r.body.admin.status).toBe("suspended"); expect(r.body.signed_out).toBe(false); expect(r.body.signout_error).toBe("Couldn't reach Keycloak");
   });
 });
 

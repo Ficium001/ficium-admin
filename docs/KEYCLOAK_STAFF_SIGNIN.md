@@ -34,6 +34,21 @@ ficium-auth keeps working alongside until the switch.
 | `KC_STAFF_PROVISIONER_ID` | `ficium-staff-provisioner` | same |
 | `KC_STAFF_PROVISIONER_SECRET` | its client secret (Keycloak → Clients → Credentials) | same |
 
+## Staff accounts (Team page)
+
+Once `KC_STAFF_PROVISIONER_ID` / `_SECRET` are set, the Team page manages staff logins in
+Keycloak; until then it still uses ficium-auth. The admin DB decides who may do what (four-eyes,
+audit); Keycloak only carries it out, through the service client:
+
+| Team page action | In Keycloak |
+| --- | --- |
+| Invite approved, or re-send | Account created if missing (username = email); email with a 24 h link to confirm the address and register a passkey (+ set a password in password mode). Someone already set up is left alone. A disabled account is refused, not revived. |
+| Sign-in reset approved | Sessions end; with "also remove their passkeys" the passkeys are deleted; a new set-up link is emailed. In passkey-only mode a reset always means a new passkey. |
+| Suspend / disable | After the admin-DB change: every session ends. If Keycloak is down the status still stands and the page says the sessions could not be ended. |
+| Member list | Passkey registered, set-up finished, locked out, last activity (read-only calls). |
+
+Mode unreadable (no `view-realm`): the set-up email asks for a password and a passkey, never less.
+
 ## Staff sign-in mode (read-only here)
 
 The Team page shows which mode the staff realm enforces: **passkey only** or

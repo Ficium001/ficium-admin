@@ -24,7 +24,10 @@ import {
   provisionStaffLogin, resetStaffLogin, lookupStaff, StaffLoginError,
   type ProvisionResult, type ResetResult, type StaffAccount,
 } from "./_lib/staff-login.js";
-import { getSignInPolicy, type SignInPolicy } from "./_lib/keycloak-staff.js";
+import {
+  getSignInPolicy, type SignInPolicy, staffAccountsInKeycloak,
+  provisionStaffAccount, resetStaffAccount, lookupStaffAccounts, signOutStaff,
+} from "./_lib/keycloak-staff.js";
 
 type H = Record<string, string | string[] | undefined>;
 type Req = { method?: string; headers: H; body?: unknown };
@@ -37,11 +40,18 @@ export type Deps = {
   reset: (bearer: string, body: { email: string; reset_mfa: boolean }) => Promise<ResetResult>;
   lookup: (bearer: string, emails: string[]) => Promise<StaffAccount[]>;
   signInPolicy: () => Promise<SignInPolicy>;
+  /** End the person's sessions after a suspend or disable (Keycloak only; ficium-auth has no such call). */
+  signOut: (email: string) => Promise<boolean>;   // true = sessions were ended
 };
+// Staff logins: Keycloak once its service client is configured (ADR 0008 step 3d), else ficium-auth.
+const kc = () => staffAccountsInKeycloak();
 const live: Deps = {
   requireStaff: (h) => requireStaffIdentity(h), withAdmin,
-  provision: (b, x) => provisionStaffLogin(b, x), reset: (b, x) => resetStaffLogin(b, x), lookup: (b, e) => lookupStaff(b, e),
+  provision: (b, x) => (kc() ? provisionStaffAccount(x) : provisionStaffLogin(b, x)),
+  reset: (b, x) => (kc() ? resetStaffAccount(x) : resetStaffLogin(b, x)),
+  lookup: (b, e) => (kc() ? lookupStaffAccounts(e) : lookupStaff(b, e)),
   signInPolicy: () => getSignInPolicy(),
+  signOut: async (email) => { if (!kc()) return false; await signOutStaff(email); return true; },
 };
 
 export const OPS = ["invite", "set_roles", "reactivate", "reset_login", "rename", "group_create", "group_update", "group_retire"] as const;
@@ -150,8 +160,15 @@ export function makeHandler(deps: Deps) {
         }
         if (reason.length < MIN_REASON) return res.status(400).json({ error: `Give a reason of at least ${MIN_REASON} characters` });
         const admin = await deps.withAdmin(staff, meta, async (q) =>
-          (await q("select api.iam_set_status($1, $2, $3, $4) as a", [b.id, b.status, v, reason])).rows[0]?.a);
-        return res.status(200).json({ admin });
+          (await q("select api.iam_set_status($1, $2, $3, $4) as a", [b.id, b.status, v, reason])).rows[0]?.a) as { email?: string } | undefined;
+        // After the commit: the admin DB already refuses them. Ending their sign-in sessions cuts the
+        // browser too; if Keycloak is unreachable the status change still stands and the page says so.
+        let signout_error: string | undefined, signed_out = false;
+        if (admin?.email) {
+          try { signed_out = await deps.signOut(admin.email); }
+          catch (e) { signout_error = e instanceof Error ? e.message : "Sessions could not be ended"; }
+        }
+        return res.status(200).json({ admin, signed_out, signout_error });
       }
       return res.status(400).json({ error: "Unknown action" });
     } catch (e: any) {

@@ -51,4 +51,4 @@ export const reject = (c: Change, note: string) => post({ action: "reject", id: 
 export const withdraw = (c: Change) => post({ action: "cancel", id: c.id, version: c.version });
 export const resend = (email: string) => post<{ status: string; email_sent: boolean }>({ action: "resend", email });
 export const cutOff = (a: Admin, status: "suspended" | "disabled", reason: string) =>
-  post({ action: "set_status", id: a.id, version: a.version, status, reason });
+  post<{ signed_out?: boolean; signout_error?: string }>({ action: "set_status", id: a.id, version: a.version, status, reason });
