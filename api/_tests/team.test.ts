@@ -7,9 +7,39 @@ const ID = "2b9e1c1e-6f1a-4c55-9d8e-0a1b2c3d4e5f";
 const inv = { email: "ana@ficium.net", display_name: "Ana", username: "ana", roles: ["compliance"], reason: "Second approver for offers" };
 const post = (b: unknown) => ({ method: "POST", headers: { authorization: "Bearer caller-token" }, body: b });
 
-const deps = (db: ReturnType<typeof fakeAdmin>, x: Partial<Record<"provision" | "reset" | "lookup", any>> = {}) => ({
+const POLICY = { mode: "passkey_only", flow: "staff passkey", passkey_user_verification: "required", passkey_discoverable: true, session_hours: 8 } as const;
+const deps = (db: ReturnType<typeof fakeAdmin>, x: Partial<Record<"provision" | "reset" | "lookup" | "signInPolicy", any>> = {}) => ({
   requireStaff: staffOk(), withAdmin: db.withAdmin,
   provision: x.provision ?? vi.fn(), reset: x.reset ?? vi.fn(), lookup: x.lookup ?? vi.fn(async () => []),
+  signInPolicy: x.signInPolicy ?? vi.fn(async () => POLICY),
+});
+
+describe("/api/team sign-in mode (read-only)", () => {
+  const get = { method: "GET", headers: { authorization: "Bearer caller-token" } };
+  it("shows the mode Keycloak enforces", async () => {
+    const r = res();
+    await makeHandler(deps(fakeAdmin({})))(get, r);
+    expect(r.code).toBe(200); expect(r.body.sign_in).toEqual(POLICY); expect(r.body.sign_in_error).toBeUndefined();
+  });
+  it("a Keycloak failure degrades only that panel", async () => {
+    const r = res();
+    await makeHandler(deps(fakeAdmin({}), { signInPolicy: vi.fn(async () => { throw new Error("Couldn't reach Keycloak"); }) }))(get, r);
+    expect(r.code).toBe(200); expect(r.body.sign_in).toBeUndefined(); expect(r.body.sign_in_error).toBe("Couldn't reach Keycloak");
+    expect(r.body.admins).toBeDefined();
+  });
+  it("both side panels failing still loads the team", async () => {
+    const r = res();
+    await makeHandler(deps(fakeAdmin({}), {
+      lookup: vi.fn(async () => { throw new StaffLoginError(502, "down"); }),
+      signInPolicy: vi.fn(async () => { throw new Error("kc down"); }),
+    }))(get, r);
+    expect(r.code).toBe(200); expect(r.body.identity_error).toBe("down"); expect(r.body.sign_in_error).toBe("kc down");
+  });
+  it("offers no way to change the mode", async () => {
+    const r = res();
+    await makeHandler(deps(fakeAdmin({})))(post({ action: "set_sign_in_mode", mode: "password_and_passkey" }), r);
+    expect(r.code).toBe(400);
+  });
 });
 
 describe("/api/team", () => {

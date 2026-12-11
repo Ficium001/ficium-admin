@@ -26,6 +26,12 @@ export type Change = {
 export type Team = {
   admins: Admin[]; me: { admin_id: string; permissions: string[] }; email: string;
   groups: Group[]; permissions: Permission[]; changes: Change[]; identity_error?: string;
+  sign_in?: SignInPolicy; sign_in_error?: string;
+};
+/** Staff sign-in mode enforced by Keycloak. Read-only: changed only by a reviewed realm change. */
+export type SignInPolicy = {
+  mode: "passkey_only" | "password_and_passkey" | "unknown"; flow: string;
+  passkey_user_verification: string | null; passkey_discoverable: boolean; session_hours: number | null;
 };
 
 async function call<T>(init?: RequestInit): Promise<T> {

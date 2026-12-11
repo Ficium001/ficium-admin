@@ -1,5 +1,6 @@
 /**
- * GET  /api/team -> { admins, me, groups, permissions, changes }
+ * GET  /api/team -> { admins, me, groups, permissions, changes, sign_in? }
+ *      sign_in: the staff sign-in mode Keycloak enforces (read-only; see _lib/keycloak-staff.ts).
  *      admins are joined with ficium-auth (username, MFA, locked, last sign-in); if ficium-auth
  *      cannot be reached the page still loads, with identity_error set.
  * POST /api/team
@@ -23,6 +24,7 @@ import {
   provisionStaffLogin, resetStaffLogin, lookupStaff, StaffLoginError,
   type ProvisionResult, type ResetResult, type StaffAccount,
 } from "./_lib/staff-login.js";
+import { getSignInPolicy, type SignInPolicy } from "./_lib/keycloak-staff.js";
 
 type H = Record<string, string | string[] | undefined>;
 type Req = { method?: string; headers: H; body?: unknown };
@@ -34,10 +36,12 @@ export type Deps = {
   provision: (bearer: string, body: { email: string; username?: string }) => Promise<ProvisionResult>;
   reset: (bearer: string, body: { email: string; reset_mfa: boolean }) => Promise<ResetResult>;
   lookup: (bearer: string, emails: string[]) => Promise<StaffAccount[]>;
+  signInPolicy: () => Promise<SignInPolicy>;
 };
 const live: Deps = {
   requireStaff: (h) => requireStaffIdentity(h), withAdmin,
   provision: (b, x) => provisionStaffLogin(b, x), reset: (b, x) => resetStaffLogin(b, x), lookup: (b, e) => lookupStaff(b, e),
+  signInPolicy: () => getSignInPolicy(),
 };
 
 export const OPS = ["invite", "set_roles", "reactivate", "reset_login", "rename", "group_create", "group_update", "group_retire"] as const;
@@ -66,15 +70,21 @@ export function makeHandler(deps: Deps) {
           ...((await q("select api.iam_groups() as a")).rows[0]?.a ?? { groups: [], permissions: [] }),
           changes: (await q("select api.iam_change_list(null) as a")).rows[0]?.a ?? [],
         }));
-        // Identity lives in ficium-auth. Joined after the DB transaction so a slow auth call
-        // never holds a database connection; a failure degrades the page instead of breaking it.
-        let identity_error: string | undefined;
-        let accounts: StaffAccount[] = [];
-        try { accounts = await deps.lookup(bearer, data.admins.map((a: Row) => a.email)); }
-        catch (e) { identity_error = e instanceof Error ? e.message : "Sign-in details unavailable"; }
+        // Login details (ficium-auth) and the sign-in mode (Keycloak) are fetched after the DB
+        // transaction, so a slow call never holds a connection, side by side, and each failure
+        // degrades only its own panel.
+        // The sign-in mode is read-only here: switching it is a reviewed realm change.
+        const [lk, pol] = await Promise.allSettled([
+          deps.lookup(bearer, data.admins.map((a: Row) => a.email)), deps.signInPolicy(),
+        ]);
+        const why = (r: PromiseRejectedResult, d: string) => (r.reason instanceof Error ? r.reason.message : d);
+        const accounts: StaffAccount[] = lk.status === "fulfilled" ? lk.value : [];
+        const identity_error = lk.status === "rejected" ? why(lk, "Sign-in details unavailable") : undefined;
+        const sign_in: SignInPolicy | undefined = pol.status === "fulfilled" ? pol.value : undefined;
+        const sign_in_error = pol.status === "rejected" ? why(pol, "Sign-in mode unavailable") : undefined;
         const byEmail = new Map(accounts.map((a) => [a.email.toLowerCase(), a]));
         const admins = data.admins.map((a: Row) => ({ ...a, login: byEmail.get(a.email.toLowerCase()) ?? null }));
-        return res.status(200).json({ ...data, admins, email: staff.email, identity_error });
+        return res.status(200).json({ ...data, admins, email: staff.email, identity_error, sign_in, sign_in_error });
       }
       if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return res.status(405).json({ error: "Method not allowed" }); }
 
