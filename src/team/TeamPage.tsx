@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  type Admin, type Change, type Group, type Op, type Team,
+  type Admin, type Change, type Group, type Op, type SignInPolicy, type Team,
   approve, ask, cutOff, loadTeam, reject, resend, withdraw,
 } from "./api";
 
@@ -31,11 +31,12 @@ export default function TeamPage() {
   return (
     <main className="shell">
       <header className="top"><h1>Team</h1><p className="who">Signed in as {data.email}</p></header>
-      <p className="lead">Everyone here signs in with their own Ficium username, password and authenticator app. What they can
+      <p className="lead">Everyone here signs in with their own Ficium account and a passkey on their device. What they can
         do depends on their groups. Giving or restoring access needs two people: one asks, a different admin approves.
         Suspending or disabling someone is immediate. Every step is recorded with who did it and why.</p>
       {notice && <p className="status ok" role="status">{notice}</p>}
       {error && <p className="status danger" role="alert">{error}</p>}
+      <SignInMode policy={data.sign_in} error={data.sign_in_error} />
       {data.identity_error && <p className="status warn" role="status">Sign-in details (usernames, authenticator, last sign-in) could not be loaded: {data.identity_error}</p>}
       <div className="segmented" role="group" aria-label="Team sections">
         {(["members", "groups", "approvals"] as Tab[]).map((t) => (
@@ -50,6 +51,28 @@ export default function TeamPage() {
       {tab === "groups" && <Groups ctx={ctx} />}
       {tab === "approvals" && <Approvals ctx={ctx} />}
     </main>
+  );
+}
+
+const MODE_TEXT: Record<SignInPolicy["mode"], string> = {
+  passkey_only: "Passkey only: no password. Staff confirm with their face, fingerprint or device PIN.",
+  password_and_passkey: "Password, then a passkey (face, fingerprint or device PIN).",
+  unknown: "Not a recognised staff sign-in mode. Check the identity realm now.",
+};
+
+/** Read-only: the mode is changed by a reviewed change to the identity realm, never from this site. */
+export function SignInMode({ policy, error }: { policy?: SignInPolicy; error?: string }) {
+  if (error) return <p className="status warn" role="status">Staff sign-in mode could not be read: {error}</p>;
+  if (!policy) return null;
+  const weak = policy.mode === "unknown" || policy.passkey_user_verification !== "required" || !policy.passkey_discoverable;
+  return (
+    <section className={`status ${weak ? "danger" : "ok"}`} aria-label="Staff sign-in">
+      <strong>Staff sign-in:</strong> {MODE_TEXT[policy.mode]}
+      {policy.mode !== "unknown" && (policy.passkey_user_verification !== "required" || !policy.passkey_discoverable)
+        && " The passkey policy is weaker than required."}
+      {policy.session_hours ? ` A sign-in lasts up to ${policy.session_hours} h.` : ""}
+      <span className="muted"> Changed only through a reviewed change to the identity realm ({policy.flow || "no flow"}).</span>
+    </section>
   );
 }
 

@@ -31,6 +31,18 @@ ficium-auth keeps working alongside until the switch.
 | `KC_STAFF_AUDIENCE` | `ficium-admin-app-api` | `ficium-admin-portal-api` |
 | `KC_STAFF_CLIENT` | `ficium-admin-app` | `ficium-admin-portal` |
 | `KEYCLOAK_INTERNAL_URL` | `http://ficium-identity.railway.internal:8080` | same |
+| `KC_STAFF_PROVISIONER_ID` | `ficium-staff-provisioner` | same |
+| `KC_STAFF_PROVISIONER_SECRET` | its client secret (Keycloak → Clients → Credentials) | same |
+
+## Staff sign-in mode (read-only here)
+
+The Team page shows which mode the staff realm enforces: **passkey only** or
+**password, then a passkey**. Both use the same passkey, so switching never asks anyone
+to register again. This site cannot change the mode. The only Keycloak right that could
+(manage-realm), held next to manage-users, would let a compromised API weaken staff
+sign-in. Switching is a reviewed change in ficium-identity (realm file, then bind the
+flow on the live realm; `docs/CUTOVER.md` there). The provisioner client needs
+`view-realm` (granted and in its scope) for the panel. Without it the panel says so.
 
 ## Switch order
 
