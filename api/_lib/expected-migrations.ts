@@ -22,6 +22,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0015_incidents", checksum: "8d4453ad166f7c7d2b1bcb3e961059db2ec35a9e5a907f8972a08ccac5d998ed" },
     { version: "0016_support_cases", checksum: "b5412664089cffc1bb5c1967fbca7d14c03354ddfacc17ca3027b2b43bfb79c3" },
     { version: "0017_team_four_eyes", checksum: "94ba9969fc9f2398b0c7cfaa60e503414f1114dc604bcaaccd2955b9ebfa6774" },
+    { version: "0018_relink_staff_to_keycloak", checksum: "eb4707ba025f240aa08d31dc69f20edd9e62d51bd0495cac739449fd77c4a9c0" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },
@@ -39,5 +40,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0013_incidents", checksum: "93b825135c2a7354f24182676ce90fa8f459ebc3bbd6c2bff95a1716febfe941" },
     { version: "0014_team_four_eyes", checksum: "c78369a9075b98b32a8c2f333465913226ada8df82f4963ed42e14d02fe0c987" },
     { version: "0015_compliance_documents", checksum: "5a4da8416c73af88a967dd2b3dcb906edb82269211528684f1a7f9282ebfbc14" },
+    { version: "0016_portal_subject_accepts_keycloak", checksum: "a4b302f90979fba1fa58ee31c60d3ef4e8139c74f4295c4c441417fa0cc4687d" },
+    { version: "0017_relink_staff_to_keycloak", checksum: "eb4707ba025f240aa08d31dc69f20edd9e62d51bd0495cac739449fd77c4a9c0" },
   ],
 };
