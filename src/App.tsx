@@ -19,7 +19,6 @@ import IncidentsPage from "./incidents/IncidentsPage";
 import DataProtectionPage from "./data-protection/DataProtectionPage";
 import CredentialsPage from "./credentials/CredentialsPage";
 import Gate from "./auth/Gate";
-import ResetPassword from "./auth/ResetPassword";
 import { SITE, SITE_NAME } from "./site";
 import { navFor, sectionFrom } from "./nav";
 import Sidebar from "./Sidebar";
@@ -30,7 +29,6 @@ const fromHash = () => sectionFrom(window.location.hash, NAV);
 
 export default function App() {
   useEffect(() => { document.title = SITE_NAME; }, []);
-  if (window.location.pathname === "/reset-password") return <ResetPassword />;
   return <Admin />;
 }
 

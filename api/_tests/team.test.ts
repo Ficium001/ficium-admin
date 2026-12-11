@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler } from "../team.js";
-import { provisionStaffLogin, resetStaffLogin, lookupStaff, StaffLoginError } from "../_lib/staff-login.js";
+import { StaffLoginError } from "../_lib/staff-login.js";
 import { res, fakeAdmin, staffOk } from "./admin-harness.js";
 
 const ID = "2b9e1c1e-6f1a-4c55-9d8e-0a1b2c3d4e5f";
@@ -138,25 +138,3 @@ describe("/api/team", () => {
   });
 });
 
-describe("provisionStaffLogin", () => {
-  const env = { FICIUM_AUTH_URL: "https://auth.example/" };
-  it("forwards the caller's bearer and returns the outcome", async () => {
-    const f = vi.fn(async () => new Response(JSON.stringify({ status: "created", email_sent: false }), { status: 200 }));
-    expect(await provisionStaffLogin("Bearer t", { email: "a@ficium.net", username: "a" }, env, f as any)).toEqual({ status: "created", email_sent: false });
-    expect((f.mock.calls[0] as any)[0]).toBe("https://auth.example/auth/staff/provision");
-    expect((f.mock.calls[0] as any)[1].headers.Authorization).toBe("Bearer t");
-  });
-  it("turns refusals into clear errors and never echoes a link", async () => {
-    const f = vi.fn(async () => new Response(JSON.stringify({ detail: "That username is taken." }), { status: 409 }));
-    await expect(provisionStaffLogin("Bearer t", { email: "a@ficium.net", username: "a" }, env, f as any)).rejects.toMatchObject({ status: 409 });
-    const down = vi.fn(async () => { throw new Error("ECONNRESET"); });
-    await expect(provisionStaffLogin("Bearer t", { email: "a@ficium.net" }, env, down as any)).rejects.toMatchObject({ status: 502 });
-  });
-  it("reset and lookup go to their own endpoints", async () => {
-    const f = vi.fn(async (u: string) => new Response(JSON.stringify(u.endsWith("/reset") ? { status: "reset", email_sent: true } : { accounts: [{ email: "a@ficium.net" }] }), { status: 200 }));
-    expect(await resetStaffLogin("Bearer t", { email: "a@ficium.net", reset_mfa: false }, env, f as any)).toEqual({ status: "reset", email_sent: true });
-    expect(await lookupStaff("Bearer t", ["a@ficium.net"], env, f as any)).toHaveLength(1);
-    expect(await lookupStaff("Bearer t", [], env, f as any)).toEqual([]);
-    expect(f.mock.calls.map((c) => c[0])).toEqual(["https://auth.example/auth/staff/reset", "https://auth.example/auth/staff/lookup"]);
-  });
-});

@@ -2,9 +2,8 @@
 // ficium-admin Worker: staff sign-in through Keycloak (ADR 0008 step 3)
 //
 // Only /sso/* reaches this code (wrangler assets.run_worker_first); every
-// other path is the static site. /sso, not /auth: on the admin hosts the
-// Tunnel still sends /auth/* to ficium-auth until it retires, so both can
-// run side by side and switching is one setting (config.js "auth").
+// other path is the static site. (/sso rather than /auth: the path dates from
+// when /auth/* belonged to ficium-auth, retired 11 Dec 2026.)
 //
 //   GET  /sso/login?return=/path   start sign-in (PKCE S256, state, nonce)
 //   GET  /sso/callback             Keycloak returns here; code -> tokens

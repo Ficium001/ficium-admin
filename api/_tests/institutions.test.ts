@@ -125,32 +125,31 @@ describe("/api/institutions (portal admin site)", () => {
     expect(r.label).toBe("MCB: ops@mcb.mu");
   });
 
-  it("approving invite_admin applies it, then emails the invite as the approver", async () => {
-    const command = { op: "institution.invite_admin", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
-    const p = portal({ admin_email: "ops@mcb.mu" }); const invite = vi.fn(async () => ({ email_sent: true })); const r = res();
-    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p, invite })(post({ action: "approve", id: REQ, version: 1 }), r);
-    expect(r.code).toBe(200);
-    expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ops@mcb.mu");
-    expect(r.body.invite).toEqual({ email_sent: true });
-  });
-
-  it("other approvals never send an invitation", async () => {
-    const command = { op: "institution.approve", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
-    const invite = vi.fn(); const r = res();
-    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: portal(), invite })(post({ action: "approve", id: REQ, version: 1 }), r);
-    expect(r.code).toBe(200); expect(invite).not.toHaveBeenCalled();
-  });
-
-  it("approving invite_admin in Keycloak mode reports portal-api's email and never asks ficium-auth", async () => {
+  it("approving invite_admin applies it and reports the email portal-api sent (Keycloak)", async () => {
     const command = { op: "institution.invite_admin", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
     const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
     const p = portal({ admin_email: "ops@mcb.mu", identity: "keycloak", invites: [{ email: "ops@mcb.mu", email_sent: true }] });
-    const invite = vi.fn(); const r = res();
-    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p, invite })(post({ action: "approve", id: REQ, version: 1 }), r);
+    const r = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p })(post({ action: "approve", id: REQ, version: 1 }), r);
     expect(r.code).toBe(200);
-    expect(invite).not.toHaveBeenCalled();
     expect(r.body.invite).toEqual({ email_sent: true });
+  });
+
+  it("an invite portal-api did not report is shown as not sent", async () => {
+    const command = { op: "institution.invite_admin", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
+    const r = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: portal({ admin_email: "ops@mcb.mu" }) })(
+      post({ action: "approve", id: REQ, version: 1 }), r);
+    expect(r.code).toBe(200);
+    expect(r.body.invite).toEqual({ error: "portal-api reported no invitation" });
+  });
+
+  it("other approvals carry no invitation", async () => {
+    const command = { op: "institution.approve", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
+    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: REQ } } });
+    const r = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: portal() })(post({ action: "approve", id: REQ, version: 1 }), r);
+    expect(r.code).toBe(200); expect(r.body.invite).toBeUndefined();
   });
 });

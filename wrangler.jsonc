@@ -6,9 +6,9 @@
 // One build, four Workers: {app, portal} x {uat, prd}. Deploy one with
 //   ADMIN_SITE=app npm run deploy -- --env app-uat
 //
-// Attached by ROUTE, not custom domain, so /api/* and /auth/* on the same
-// host can be routed past the Worker, through the Tunnel, to this site's
-// admin API and to ficium-auth (ficium-infra terraform/cloudflare). Both
+// Attached by ROUTE, not custom domain, so /api/* on the same host can be
+// routed past the Worker, through the Tunnel, to this site's admin API
+// (ficium-infra terraform/cloudflare). Both
 // hosts also sit behind Cloudflare Access.
 {
   "$schema": "node_modules/wrangler/config-schema.json",

@@ -162,7 +162,7 @@ h1, h2, p { margin: 0; }
 .destructive-ghost { color: var(--red); border-color: #ecc0bc; }
 :is(a, input, select):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ── sign-in (ficium-auth) ─────────────────────────────── */
+/* ── sign-in ─────────────────────────────── */
 .auth { max-width: 440px; }
 .auth h1 { margin-bottom: 16px; }
 .auth .form { display: grid; gap: 8px; }

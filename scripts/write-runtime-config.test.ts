@@ -29,12 +29,8 @@ describe("write-runtime-config", () => {
     expect(run(undefined)).toBeNull();
     expect(run("admin")).toBeNull();
   });
-  it("writes the sign-in mode only for Keycloak; ficium-auth stays the default", () => {
-    expect(run("portal", "keycloak")).toContain('{"site":"portal","auth":"keycloak"}');
-    expect(run("app", "")).toContain('{"site":"app"}');
+  it("writes no sign-in mode: staff always sign in through Keycloak", () => {
+    expect(run("portal", "keycloak")).toContain('{"site":"portal"}');
     expect(run("app", "ficium-auth")).toContain('{"site":"app"}');
-  });
-  it("refuses an unknown sign-in mode", () => {
-    expect(run("app", "okta")).toBeNull();
   });
 });

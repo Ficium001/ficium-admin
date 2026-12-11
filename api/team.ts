@@ -1,8 +1,8 @@
 /**
  * GET  /api/team -> { admins, me, groups, permissions, changes, sign_in? }
  *      sign_in: the staff sign-in mode Keycloak enforces (read-only; see _lib/keycloak-staff.ts).
- *      admins are joined with ficium-auth (username, MFA, locked, last sign-in); if ficium-auth
- *      cannot be reached the page still loads, with identity_error set.
+ *      admins are joined with their Keycloak staff account (passkey, set-up, locked, last
+ *      activity); if Keycloak cannot be reached the page still loads, with identity_error set.
  * POST /api/team
  *   request    { op, target?, args, reason }   ask for a change; a DIFFERENT admin approves it
  *              op: invite | set_roles | reactivate | reset_login | rename
@@ -13,19 +13,17 @@
  *   resend     { email }                       re-send a pending invitation (audited, one person)
  *   set_status { id, status, version, reason } suspend | disable: immediate, one person
  *
- * Approving an invite or a sign-in reset calls ficium-auth INSIDE the admin-DB transaction, as
- * the approver; if ficium-auth refuses or is unreachable the transaction rolls back and the
- * request stays pending. All rules (permissions, four-eyes, never about yourself, last super
+ * Approving an invite or a sign-in reset calls Keycloak INSIDE the admin-DB transaction; if
+ * Keycloak refuses or is unreachable the transaction rolls back and the request stays pending. All rules (permissions, four-eyes, never about yourself, last super
  * admin, expiry) are enforced in the admin DB; this file only validates shape.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
 import {
-  provisionStaffLogin, resetStaffLogin, lookupStaff, StaffLoginError,
-  type ProvisionResult, type ResetResult, type StaffAccount,
+  StaffLoginError, type ProvisionResult, type ResetResult, type StaffAccount,
 } from "./_lib/staff-login.js";
 import {
-  getSignInPolicy, type SignInPolicy, staffAccountsInKeycloak,
+  getSignInPolicy, type SignInPolicy,
   provisionStaffAccount, resetStaffAccount, lookupStaffAccounts, signOutStaff,
 } from "./_lib/keycloak-staff.js";
 
@@ -40,18 +38,17 @@ export type Deps = {
   reset: (bearer: string, body: { email: string; reset_mfa: boolean }) => Promise<ResetResult>;
   lookup: (bearer: string, emails: string[]) => Promise<StaffAccount[]>;
   signInPolicy: () => Promise<SignInPolicy>;
-  /** End the person's sessions after a suspend or disable (Keycloak only; ficium-auth has no such call). */
+  /** End the person's sessions after a suspend or disable. */
   signOut: (email: string) => Promise<boolean>;   // true = sessions were ended
 };
-// Staff logins: Keycloak once its service client is configured (ADR 0008 step 3d), else ficium-auth.
-const kc = () => staffAccountsInKeycloak();
+// Staff logins live in Keycloak's ficium-staff realm (ADR 0008 step 3d; ficium-auth retired).
 const live: Deps = {
   requireStaff: (h) => requireStaffIdentity(h), withAdmin,
-  provision: (b, x) => (kc() ? provisionStaffAccount(x) : provisionStaffLogin(b, x)),
-  reset: (b, x) => (kc() ? resetStaffAccount(x) : resetStaffLogin(b, x)),
-  lookup: (b, e) => (kc() ? lookupStaffAccounts(e) : lookupStaff(b, e)),
+  provision: (_b, x) => provisionStaffAccount(x),
+  reset: (_b, x) => resetStaffAccount(x),
+  lookup: (_b, e) => lookupStaffAccounts(e),
   signInPolicy: () => getSignInPolicy(),
-  signOut: async (email) => { if (!kc()) return false; await signOutStaff(email); return true; },
+  signOut: async (email) => { await signOutStaff(email); return true; },
 };
 
 export const OPS = ["invite", "set_roles", "reactivate", "reset_login", "rename", "group_create", "group_update", "group_retire"] as const;
@@ -80,7 +77,7 @@ export function makeHandler(deps: Deps) {
           ...((await q("select api.iam_groups() as a")).rows[0]?.a ?? { groups: [], permissions: [] }),
           changes: (await q("select api.iam_change_list(null) as a")).rows[0]?.a ?? [],
         }));
-        // Login details (ficium-auth) and the sign-in mode (Keycloak) are fetched after the DB
+        // Login details and the sign-in mode (both Keycloak) are fetched after the DB
         // transaction, so a slow call never holds a connection, side by side, and each failure
         // degrades only its own panel.
         // The sign-in mode is read-only here: switching it is a reviewed realm change.

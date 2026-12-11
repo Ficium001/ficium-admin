@@ -85,10 +85,10 @@ const APP_SERVICES: Service[] = [
     what: "The database changes (migrations) this site's code was built with.",
     proves: "Every one has been applied, and none was edited afterwards.",
     blind_to: "The product's own databases: the Borrower app row checks the borrower app." },
-  { key: "identity", label: "Sign-in service", runs_on: "Railway (ficium-auth)",
+  { key: "identity", label: "Sign-in service", runs_on: "Railway (Keycloak, ficium-identity)",
     what: "Signs in Ficium staff and bank users, and issues the tokens every site checks.",
-    proves: "It is serving its public keys, so tokens can still be verified.",
-    blind_to: "Whether a password or MFA sign-in itself succeeds." },
+    proves: "The staff realm is serving its public keys, so tokens can still be verified.",
+    blind_to: "Whether a password, passkey or code sign-in itself succeeds." },
   { key: "borrower_app", label: "Borrower app", runs_on: runsOn() === "Railway" ? "Railway (ficium-api)" : "Vercel",
     what: "The app and website borrowers use, and its API.",
     proves: "Its API is answering, its database is reachable, and no database migration is missing.",
@@ -113,7 +113,7 @@ const APP_SERVICES: Service[] = [
     what: "Builds and publishes this admin site from main.",
     proves: "The latest commit on main was built and published to production.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-auth",
+  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-identity",
     what: "Builds and publishes the sign-in service from main.",
     proves: "The latest commit on main was built and published to production.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
@@ -132,10 +132,10 @@ const PORTAL_SERVICES: Service[] = [
     what: "The database changes (migrations) this site's code was built with.",
     proves: "Every one has been applied, and none was edited afterwards.",
     blind_to: "The product's own databases: the portal database has no such check yet." },
-  { key: "identity", label: "Sign-in service", runs_on: "Railway (ficium-auth)",
+  { key: "identity", label: "Sign-in service", runs_on: "Railway (Keycloak, ficium-identity)",
     what: "Signs in Ficium staff and bank users, and issues the tokens every site checks.",
-    proves: "It is serving its public keys, so tokens can still be verified.",
-    blind_to: "Whether a password or MFA sign-in itself succeeds." },
+    proves: "The staff realm is serving its public keys, so tokens can still be verified.",
+    blind_to: "Whether a password, passkey or code sign-in itself succeeds." },
   { key: "portal_api", label: "Portal API", runs_on: "Railway (ficium-portal-api)",
     what: "The API behind the bank portal and the public /v1 API banks call.",
     proves: "The service is running and answering.",
@@ -160,7 +160,7 @@ const PORTAL_SERVICES: Service[] = [
     what: "Builds and publishes this admin site from main.",
     proves: "The latest commit on main was built and published to production.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-auth",
+  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-identity",
     what: "Builds and publishes the sign-in service from main.",
     proves: "The latest commit on main was built and published to production.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
@@ -212,7 +212,7 @@ export const DEPLOYS: Record<string, DeployTarget> = {
   deploy_portal: { repo: "ficium-portal", host: "Vercel", context: /^Vercel$/ },
   deploy_portal_admin: { repo: "ficium-admin", host: "Vercel", context: /^Vercel\s+[–-]\s+ficium-portal-admin$/ },
   deploy_portal_api: { repo: "ficium-portal-api", host: "Railway", context: /\s-\s+ficium-portal-api$/ },
-  deploy_auth: { repo: "ficium-auth", host: "Railway", context: /\s-\s+ficium-auth$/ },
+  deploy_auth: { repo: "ficium-identity", host: "Railway", context: /\s-\s+ficium-identity$/ },
 };
 /** A pending deploy older than this is stuck, not running. */
 export const DEPLOY_STUCK_MS = 30 * 60_000;
@@ -315,9 +315,11 @@ export const PROBES: Record<string, (c: ProbeContext) => Promise<Pick<Result, "s
   },
 
   identity: async (c) => {
-    const origin = originOf(c.env.FICIUM_AUTH_URL);
+    // Keycloak's staff realm (KC_STAFF_ISSUER): its public keys, on the public address.
+    const origin = originOf(c.env.KC_STAFF_ISSUER);
     if (!origin) return { status: "not_configured", ms: null, detail: "No sign-in service is configured on this deployment." };
-    const r = await getJson(`${origin}/.well-known/jwks.json`, c.fetchImpl);
+    const realm = new URL(c.env.KC_STAFF_ISSUER!.trim()).pathname.replace(/\/+$/, "");
+    const r = await getJson(`${origin}${realm}/protocol/openid-connect/certs`, c.fetchImpl);
     if (!r.ok) {
       return { status: "down", ms: r.ms,
         detail: r.status === 0 ? "Could not be reached." : `Answered ${r.status} instead of serving its public keys.` };

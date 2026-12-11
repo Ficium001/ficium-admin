@@ -15,12 +15,12 @@
  * admin-DB transaction spans the portal call: refused or unreachable portal =
  * rollback, nothing recorded as done. Commands are idempotent by command_id.
  * institution.invite_admin (an admin for a bank with fewer than two; user changes are four-eyes): after it
- * commits, ficium-auth emails that admin a set-password link, as the approver.
+ * commits, portal-api emails that admin a Keycloak set-password link.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
-import { inviteInstitutionAdmin, invitesSentByPortal, type InviteResult } from "./_lib/institution-invite.js";
+import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
 
@@ -31,11 +31,9 @@ export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;
   withAdmin: <T>(s: Staff, m: Meta, fn: (q: Q) => Promise<T>) => Promise<T>;
   portal: PortalCall;
-  invite?: (authorization: string, email: string) => Promise<InviteResult>;
 };
 const live: Deps = {
   requireStaff: (h) => requireStaffIdentity(h), withAdmin, portal: portalApi(),
-  invite: (authorization, email) => inviteInstitutionAdmin(authorization, email),
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -139,19 +137,10 @@ export function makeHandler(deps: Deps) {
             return { out, op: a.command?.op as string | undefined, result };
           });
           if (op !== "institution.invite_admin") return res.status(200).json({ request: out });
-          // Keycloak: portal-api already emailed the link after its command committed.
-          const sent = invitesSentByPortal(result);
-          if (sent) {
-            const { email: _e, ...invite } = sent[0] ?? { email: "", error: "portal-api reported no invitation" };
-            return res.status(200).json({ request: out, invite });
-          }
-          // Committed. Now the invitation; a failure here leaves a login that can be re-invited.
-          let invite: { email_sent: boolean } | { error: string };
-          try {
-            invite = await (deps.invite ?? live.invite!)(`Bearer ${actor}`, String(result?.admin_email ?? ""));
-          } catch (e) {
-            invite = { error: e instanceof Error ? e.message : "The invitation was not sent" };
-          }
+          // portal-api emailed the link after its command committed; a failure leaves the
+          // admin re-invitable.
+          const { email: _e, ...invite } = invitesSentByPortal(result)[0]
+            ?? { email: "", error: "portal-api reported no invitation" };
           return res.status(200).json({ request: out, invite });
         }
         case "reject": {
