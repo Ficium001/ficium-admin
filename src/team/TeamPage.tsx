@@ -37,7 +37,7 @@ export default function TeamPage() {
       {notice && <p className="status ok" role="status">{notice}</p>}
       {error && <p className="status danger" role="alert">{error}</p>}
       <SignInMode policy={data.sign_in} error={data.sign_in_error} />
-      {data.identity_error && <p className="status warn" role="status">Sign-in details (usernames, authenticator, last sign-in) could not be loaded: {data.identity_error}</p>}
+      {data.identity_error && <p className="status warn" role="status">Sign-in details (passkey, set-up, last activity) could not be loaded: {data.identity_error}</p>}
       <div className="segmented" role="group" aria-label="Team sections">
         {(["members", "groups", "approvals"] as Tab[]).map((t) => (
           <button key={t} type="button" className="ghost" aria-pressed={tab === t} onClick={() => { setNotice(""); setTab(t); }}>
@@ -113,9 +113,9 @@ function GroupPicker({ groups, value, onChange }: { groups: Group[]; value: stri
 function signIn(a: Admin): { text: string; tone: "" | "ok" | "warn" | "danger" } {
   const l = a.login;
   if (!l) return { text: a.status === "invited" ? "Invitation sent" : "No sign-in details", tone: "warn" };
-  if (!l.activated) return { text: "Hasn't set a password", tone: "warn" };
+  if (!l.activated) return { text: "Hasn't finished setting up", tone: "warn" };
   if (l.locked) return { text: "Locked (too many tries)", tone: "danger" };
-  if (!l.mfa_enabled) return { text: "No authenticator yet", tone: "warn" };
+  if (!l.mfa_enabled) return { text: "No passkey yet", tone: "warn" };
   return { text: "Authenticator on", tone: "ok" };
 }
 const statusTone = (s: Admin["status"]) => (s === "active" ? "ok" : s === "invited" ? "warn" : "danger");
@@ -187,7 +187,7 @@ function InviteForm({ ctx, onCancel, onDone }: { ctx: Ctx; onCancel: () => void;
   return (
     <form className="panel form" onSubmit={(e) => { e.preventDefault();
       run(() => ask("invite", { email: email.trim(), display_name: name.trim(), username: user, roles }, reason.trim()),
-        () => onDone(`Invitation for ${email.trim()} is waiting for a second admin. Once approved, they get an email to set a password (valid 24 hours), then set up their authenticator.`))(); }}>
+        () => onDone(`Invitation for ${email.trim()} is waiting for a second admin. Once approved, they get an email (valid 24 hours) to confirm their address and register a passkey on their device.`))(); }}>
       <h2>Invite someone</h2>
       <div className="two">
         <div className="fld"><label htmlFor="ie">Ficium email</label>
@@ -225,7 +225,7 @@ function Manage({ ctx, admin, waiting, onDone }: { ctx: Ctx; admin: Admin; waiti
       <div className="change"><table><tbody>
         <tr><th>Username</th><td>{l?.username ?? "—"}</td></tr>
         <tr><th>Email</th><td>{admin.email}</td></tr>
-        <tr><th>Sign-in</th><td>{signIn(admin).text}{l?.last_login_at ? ` · last password sign-in ${fmt(l.last_login_at)}` : ""}</td></tr>
+        <tr><th>Sign-in</th><td>{signIn(admin).text}{l?.last_login_at ? ` · last active ${fmt(l.last_login_at)}` : ""}</td></tr>
         <tr><th>Last used this site</th><td>{fmt(admin.last_seen_at)}</td></tr>
         <tr><th>Added</th><td>{fmt(admin.created_at)}{admin.created_by ? ` by ${admin.created_by}` : ""}</td></tr>
       </tbody></table></div>
@@ -247,19 +247,19 @@ function Manage({ ctx, admin, waiting, onDone }: { ctx: Ctx; admin: Admin; waiti
         )}
         {(admin.status === "active" || admin.status === "suspended") && (
           <label className="check"><input type="checkbox" checked={mfa} onChange={(e) => setMfa(e.target.checked)} />
-            <span>When resetting sign-in, also remove their authenticator app (lost or replaced phone)</span></label>
+            <span>When resetting sign-in, also remove their passkeys (lost or replaced device)</span></label>
         )}
         <Reason id={`r-${admin.id}`} value={reason} onChange={setReason} hint={`Required for any change below. At least ${MIN_REASON} characters.`} />
         {err && <p className="err" role="alert">{err}</p>}
         <div className="actions">
           {admin.status === "active" && <button className="ghost destructive-ghost" disabled={!okReason || busy}
-            onClick={run(() => cutOff(admin, "suspended", r), () => onDone(`${admin.display_name} is suspended, effective now.`))}>Suspend now</button>}
+            onClick={run(() => cutOff(admin, "suspended", r), (x: { signed_out?: boolean; signout_error?: string }) => onDone(`${admin.display_name} is suspended, effective now.${x?.signout_error ? ` Their open sessions could not be ended (${x.signout_error}); they still cannot act here.` : x?.signed_out ? " Their sessions have ended." : ""}`))}>Suspend now</button>}
           {admin.status !== "disabled" && <button className="ghost destructive-ghost" disabled={!okReason || busy}
-            onClick={run(() => cutOff(admin, "disabled", r), () => onDone(`${admin.display_name} is disabled, effective now.`))}>Disable now</button>}
+            onClick={run(() => cutOff(admin, "disabled", r), (x: { signed_out?: boolean; signout_error?: string }) => onDone(`${admin.display_name} is disabled, effective now.${x?.signout_error ? ` Their open sessions could not be ended (${x.signout_error}); they still cannot act here.` : x?.signed_out ? " Their sessions have ended." : ""}`))}>Disable now</button>}
           {(admin.status === "suspended" || admin.status === "disabled") && <button className="ghost" disabled={!okReason || busy}
             onClick={run(() => ask("reactivate", {}, r, admin.id), () => onDone(asked("Reactivation")))}>Ask to reactivate</button>}
           {(admin.status === "active" || admin.status === "suspended") && <button className="ghost" disabled={!okReason || busy}
-            onClick={run(() => ask("reset_login", { reset_mfa: mfa }, r, admin.id), () => onDone(asked(mfa ? "Sign-in and authenticator reset" : "Sign-in reset")))}>
+            onClick={run(() => ask("reset_login", { reset_mfa: mfa }, r, admin.id), () => onDone(asked(mfa ? "Sign-in and passkey reset" : "Sign-in reset")))}>
             Ask to reset sign-in</button>}
           {admin.status !== "disabled" && <button className="ghost" disabled={!okReason || busy || name.trim() === admin.display_name || name.trim().length < 2}
             onClick={run(() => ask("rename", { display_name: name.trim() }, r, admin.id), () => onDone(asked("Rename")))}>Ask to rename</button>}
