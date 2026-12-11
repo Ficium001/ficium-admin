@@ -9,10 +9,10 @@
  *                         deployment_model, reason, admins: [{ name, email }] }      asks a second admin
  *                         admins: 2-10 different people, first = primary (prefilled from the application)
  *   provision_approve   { id, version, note? }  four-eyes: creates the bank + every admin login,
- *                                               then ficium-auth emails each an invite
+ *                                               then portal-api emails each an invite (Keycloak)
  *   provision_reject    { id, version, note }
  *   provision_withdraw  { id, version }
- *   resend_invite       { email }               re-send the set-password link (never-activated only)
+ *   resend_invite       { email, institution_id } re-send the set-password link (never-activated only)
  *
  * Applications live in the portal and are read and changed ONLY through
  * portal-api (signed + the caller's own MFA token). The admin DB decides who may
@@ -25,7 +25,7 @@
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
-import { inviteInstitutionAdmin, invitesSentByPortal, InviteError, type InviteResult } from "./_lib/institution-invite.js";
+import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { randomUUID } from "node:crypto";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
@@ -37,11 +37,9 @@ export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;
   withAdmin: <T>(s: Staff, m: Meta, fn: (q: Q) => Promise<T>) => Promise<T>;
   portal: PortalCall;
-  invite: (authorization: string, email: string) => Promise<InviteResult>;
 };
 const live: Deps = {
   requireStaff: (h) => requireStaffIdentity(h), withAdmin, portal: portalApi(),
-  invite: (authorization, email) => inviteInstitutionAdmin(authorization, email),
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -156,17 +154,11 @@ export function makeHandler(deps: Deps) {
           const emails: string[] = Array.isArray(result?.admins)
             ? result.admins.map((a: { email?: unknown }) => String(a?.email ?? ""))
             : [String(result?.admin_email ?? "")];
-          // Keycloak: portal-api already emailed them; report what it says, ask nobody else.
+          // portal-api already emailed them (Keycloak); report what it says. An admin it
+          // did not report is shown as not sent, so staff re-send rather than assume.
           const sent = invitesSentByPortal(result);
-          if (sent) return res.status(200).json({ request, provisioned: result, invite: sent[0], invites: sent });
-          const invites: Array<{ email: string } & ({ email_sent: boolean } | { error: string })> = [];
-          for (const email of emails.filter(Boolean)) {
-            try {
-              invites.push({ email, ...(await deps.invite(`Bearer ${actor}`, email)) });
-            } catch (e) {
-              invites.push({ email, error: e instanceof Error ? e.message : "The invitation was not sent" });
-            }
-          }
+          const invites = emails.filter(Boolean).map((email) =>
+            sent.find((s) => s.email === email) ?? { email, error: "portal-api reported no invitation. Re-send it" });
           return res.status(200).json({ request, provisioned: result, invite: invites[0], invites });
         }
         case "provision_reject": {
@@ -187,18 +179,11 @@ export function makeHandler(deps: Deps) {
           need(EMAIL.test(email) && email.length <= 254, "email is not valid");
           const institution_id = b.institution_id == null ? null : uuid(b.institution_id, "institution_id");
           await deps.withAdmin(staff, meta, async (q) => { await q("select api.require_permission('applications.review')"); });
-          // Keycloak: portal-api re-sends (it owns the login). It answers 409 identity_mode
-          // where ficium-auth still owns sign-in; then ficium-auth re-sends, as before.
-          if (institution_id) {
-            try {
-              const r = await deps.portal("commands", { op: "institution.resend_invite", command_id: randomUUID(),
-                args: { institution_id, email } }, actor);
-              return res.status(200).json({ invite: { email_sent: r?.email_sent === true } });
-            } catch (e) {
-              if (!(e instanceof PortalApiError && e.code === "identity_mode")) throw e;
-            }
-          }
-          return res.status(200).json({ invite: await deps.invite(`Bearer ${actor}`, email) });
+          need(institution_id !== null, "institution_id is required");
+          // portal-api re-sends: it owns the login (Keycloak).
+          const r = await deps.portal("commands", { op: "institution.resend_invite", command_id: randomUUID(),
+            args: { institution_id, email } }, actor);
+          return res.status(200).json({ invite: { email_sent: r?.email_sent === true } });
         }
         default:
           return res.status(400).json({ error: "Unknown action" });
@@ -207,7 +192,6 @@ export function makeHandler(deps: Deps) {
       if (e instanceof Bad || e instanceof ChangeError) return res.status(400).json({ error: e.message });
       if (e instanceof SyntaxError) return res.status(400).json({ error: "Body must be JSON" });
       if (e instanceof PortalApiError) return res.status(e.status).json({ error: e.message, code: e.code });
-      if (e instanceof InviteError) return res.status(e.status).json({ error: e.message });
       const m = dbError(e);
       if (m) return res.status(m.status).json({ error: m.error });
       console.error("applications admin error", e?.code, e?.message);

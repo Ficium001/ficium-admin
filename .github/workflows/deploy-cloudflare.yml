@@ -1,15 +1,15 @@
 name: Deploy to Cloudflare (UAT)
 
 # Builds once and deploys the static site to its UAT Worker on every push to
-# main (ficium-infra ADR 0007). Per-site values (site name, sign-in mode) are
+# main (ficium-infra ADR 0007). Per-site values (site name) are
 # written into config.js at deploy time. CLOUDFLARE_WORKERS_TOKEN (repo secret,
 # Doppler ficium-deploy/uat) can publish Workers and nothing else.
 #
-# Staff sign-in through Keycloak (ADR 0008 step 3): GitHub environment 'uat'
-# holds, synced from Doppler ficium-admin/uat:
+# Staff sign in through Keycloak only (ADR 0008; ficium-auth retired 11 Dec 2026).
+# GitHub environment 'uat' holds, synced from Doppler ficium-admin/uat:
 #   ADMIN_APP_KC_CLIENT_SECRET, ADMIN_APP_SESSION_KEY        (ficium-admin-app)
 #   ADMIN_PORTAL_KC_CLIENT_SECRET, ADMIN_PORTAL_SESSION_KEY  (ficium-admin-portal)
-#   ADMIN_AUTH = keycloak  once both sites have their secrets; empty keeps ficium-auth.
+# All four are required: without them nobody could sign in, so the deploy stops.
 # Production gets its own job (release tag + approval) when production exists.
 
 on:
@@ -42,15 +42,14 @@ jobs:
       # Environment-neutral build: no VITE_ values, so the bundle carries no
       # environment. config.js supplies them at deploy time.
       - run: npm run build
-      # Never switch a site to Keycloak without its Worker secrets: staff would be locked out.
-      - name: Check the sign-in mode
+      # Never deploy a site without its Worker secrets: staff would be locked out.
+      - name: Check the sign-in secrets
         env:
-          ADMIN_AUTH: ${{ secrets.ADMIN_AUTH }}
           APP_SECRET: ${{ secrets.ADMIN_APP_KC_CLIENT_SECRET }}
           PORTAL_SECRET: ${{ secrets.ADMIN_PORTAL_KC_CLIENT_SECRET }}
         run: |
-          if [ "${ADMIN_AUTH}" = "keycloak" ] && { [ -z "${APP_SECRET}" ] || [ -z "${PORTAL_SECRET}" ]; }; then
-            echo "::error::ADMIN_AUTH=keycloak but a site's Keycloak secrets are missing: not deploying"
+          if [ -z "${APP_SECRET}" ] || [ -z "${PORTAL_SECRET}" ]; then
+            echo "::error::a site's Keycloak secrets are missing: not deploying"
             exit 1
           fi
       - name: Worker secrets, app admin
@@ -63,12 +62,8 @@ jobs:
           KC_CLIENT_SECRET: ${{ secrets.ADMIN_PORTAL_KC_CLIENT_SECRET }}
           SESSION_KEY: ${{ secrets.ADMIN_PORTAL_SESSION_KEY }}
         run: scripts/worker-secrets.sh portal-uat
-      # One build, two sites: only config.js (site name, sign-in mode) differs.
+      # One build, two sites: only config.js (site name) differs.
       - name: Deploy app admin to admin-app-uat.ficium.net
-        env:
-          ADMIN_AUTH: ${{ secrets.ADMIN_AUTH }}
         run: ADMIN_SITE=app node scripts/write-runtime-config.mjs dist && npx --yes wrangler@4.169.1 deploy --env app-uat
       - name: Deploy portal admin to admin-portal-uat.ficium.net
-        env:
-          ADMIN_AUTH: ${{ secrets.ADMIN_AUTH }}
         run: ADMIN_SITE=portal node scripts/write-runtime-config.mjs dist && npx --yes wrangler@4.169.1 deploy --env portal-uat

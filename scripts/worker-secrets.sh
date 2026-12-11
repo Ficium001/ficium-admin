@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # Sets one admin site's Worker secrets for Keycloak sign-in (/sso/*).
 #   scripts/worker-secrets.sh <wrangler env>   with KC_CLIENT_SECRET and SESSION_KEY in the environment
-# Exit 0 and set nothing when both are empty (sign-in stays on ficium-auth).
+# Both are required: they are the only way staff sign in.
 # Values are never printed: on a bad SESSION_KEY only its shape is reported.
 set -euo pipefail
 target="${1:?wrangler env, e.g. portal-uat}"
-if [ -z "${KC_CLIENT_SECRET:-}" ] && [ -z "${SESSION_KEY:-}" ]; then
-  echo "::notice::${target}: no Keycloak secrets synced; /sso/* stays off"
-  exit 0
-fi
 if [ -z "${KC_CLIENT_SECRET:-}" ] || [ -z "${SESSION_KEY:-}" ]; then
-  echo "::error::${target}: set both the client secret and the session key, or neither"
+  echo "::error::${target}: set both the client secret and the session key"
   exit 1
 fi
 # Copy-paste often adds a line break or spaces: drop all whitespace first.

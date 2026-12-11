@@ -5,7 +5,7 @@
  * Every call carries two independent proofs (portal-api checks both):
  *  - Ficium-Signature: HMAC-SHA256 of "<t>." + body with ADMIN_PORTAL_SIGNING_KEY
  *    (same scheme as the integration contract; 300 s window).
- *  - X-Ficium-Actor: the signed-in staff member's own ficium-auth token (MFA).
+ *  - X-Ficium-Actor: the signed-in staff member's own Keycloak staff token (passkey).
  * Commands are idempotent by command_id, so a retry never applies twice.
  */
 import { createHmac } from "node:crypto";

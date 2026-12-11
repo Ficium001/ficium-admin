@@ -9,7 +9,7 @@ export type Site = "app" | "portal";
 
 declare global {
   interface Window {
-    __FICIUM_CONFIG__?: { site?: string; auth?: string };
+    __FICIUM_CONFIG__?: { site?: string };
   }
 }
 
@@ -19,7 +19,3 @@ const chosen = runtimeSite || import.meta.env.VITE_ADMIN_SITE;
 export const SITE: Site = chosen === "portal" ? "portal" : "app";
 export const SITE_NAME = SITE === "portal" ? "Ficium Portal Admin" : "Ficium App Admin";
 
-/** How staff sign in: "keycloak" (/sso/*, passkey) or "ficium-auth" (/auth/*, until it retires). */
-export type AuthMode = "keycloak" | "ficium-auth";
-const runtimeAuth = typeof window !== "undefined" ? window.__FICIUM_CONFIG__?.auth : undefined;
-export const AUTH_MODE: AuthMode = runtimeAuth === "keycloak" ? "keycloak" : "ficium-auth";

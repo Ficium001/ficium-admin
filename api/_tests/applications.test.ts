@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler, buildProvision } from "../applications.js";
 import { PortalApiError } from "../_lib/portal-api.js";
-import { InviteError } from "../_lib/institution-invite.js";
 import { res, fakeAdmin, staffOk, fakePortal } from "./admin-harness.js";
 
 const APP = "55555555-5555-4555-8555-555555555555";
@@ -13,8 +12,8 @@ const prov = { request_id: APP, reference: "AB12CD34EF", institution_name: "ZZ B
   deployment_model: "saas", reason: "Contract signed on 12 Nov, licence checked", admins: ADMINS };
 const OPEN = [{ request_id: APP, status: "approved", institution_name: "ZZ Bank", contact_name: "Ada Lovelace", contact_email: "ada@zzbank.mu" }];
 const port = (command: (c: any) => unknown = () => ({})) => fakePortal({ "access_requests.list": OPEN }, command);
-const handler = (db: any, portal: any = port(), invite: any = vi.fn(async () => ({ email_sent: true }))) =>
-  ({ h: makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal, invite }), portal, invite });
+const handler = (db: any, portal: any = port()) =>
+  ({ h: makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal }), portal });
 
 describe("/api/applications (portal admin site)", () => {
   it("GET checks applications.read in the admin DB before asking portal-api", async () => {
@@ -78,7 +77,7 @@ describe("/api/applications (portal admin site)", () => {
 
   it("provision_request is only stored in the admin DB as a four-eyes request", async () => {
     const db = fakeAdmin({ "api.change_request_create": { v: { id: CR, status: "pending" } } });
-    const { h, portal, invite } = handler(db); const r = res();
+    const { h, portal } = handler(db); const r = res();
     await h(post({ action: "provision_request", ...prov }), r);
     expect(r.code).toBe(200);
     const params = db.calls[0]!.params as any[];
@@ -87,7 +86,7 @@ describe("/api/applications (portal admin site)", () => {
     expect(params[6].rows).toContainEqual({ field: "Administrator (primary)", before: null, after: "Ada Lovelace (ada@zzbank.mu)" });
     expect(params[6].rows).toContainEqual({ field: "Administrator", before: null, after: "Grace Hopper (grace@zzbank.mu)" });
     expect(params[6].rows).toContainEqual({ field: "Application", before: "Approved, awaiting contract", after: "Provisioned" });
-    expect(portal.mock.calls.every((c: any[]) => c[0] === "query")).toBe(true); expect(invite).not.toHaveBeenCalled();
+    expect(portal.mock.calls.every((c: any[]) => c[0] === "query")).toBe(true);
   });
 
   it("provision_request refuses an application that is not approved", async () => {
@@ -105,42 +104,41 @@ describe("/api/applications (portal admin site)", () => {
     expect(() => buildProvision({ ...prov, ...over })).toThrow(msg);
   });
 
-  it("provision_approve applies through portal-api, records it, then invites the new admin", async () => {
-    const command = { op: "institution.provision", command_id: CR, maker_sub: "m", args: { request_id: APP } };
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: CR, status: "approved" } } });
-    const result = { institution_id: "i", admin_email: "ada@zzbank.mu" };
-    const { h, portal, invite } = handler(db, port(() => result));
+  const APPROVE = (command: unknown) => fakeAdmin({ "api.change_request_approve": { v: { command } },
+    "api.change_request_record_result": { v: { id: CR, status: "approved" } } });
+  const PROV = { op: "institution.provision", command_id: CR, maker_sub: "m", args: { request_id: APP } };
+  const sent = (...emails: string[]) => ({ identity: "keycloak", invites: emails.map((email) => ({ email, email_sent: true })) });
+
+  it("provision_approve applies through portal-api, records it, and reports the invites portal-api sent", async () => {
+    const db = APPROVE(PROV);
+    const result = { institution_id: "i", admin_email: "ada@zzbank.mu", ...sent("ada@zzbank.mu") };
+    const { h, portal } = handler(db, port(() => result));
     const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
     expect(r.code).toBe(200);
-    expect(portal).toHaveBeenCalledWith("commands", command, "staff-token");
-    expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ada@zzbank.mu");
+    expect(portal).toHaveBeenCalledWith("commands", PROV, "staff-token");
+    expect(portal.mock.calls.filter((c: any[]) => c[0] === "commands")).toHaveLength(1);   // nobody else asked
     expect(r.body).toEqual({ request: { id: CR, status: "approved" }, provisioned: result,
       invite: { email: "ada@zzbank.mu", email_sent: true }, invites: [{ email: "ada@zzbank.mu", email_sent: true }] });
   });
 
-  it("provision_approve invites BOTH administrators (user changes are four-eyes)", async () => {
-    const command = { op: "institution.provision", command_id: CR, args: { request_id: APP } };
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: CR } } });
-    const result = { institution_id: "i", admin_email: "ada@zzbank.mu",
-      admins: [{ email: "ada@zzbank.mu", primary: true }, { email: "grace@zzbank.mu", primary: false }] };
-    const { h, invite } = handler(db, port(() => result));
-    const r = res();
+  it("provision_approve reports every administrator, a failed email as re-sendable", async () => {
+    const result = { institution_id: "i", identity: "keycloak",
+      admins: [{ email: "ada@zzbank.mu" }, { email: "grace@zzbank.mu" }],
+      invites: [{ email: "ada@zzbank.mu", email_sent: true }, { email: "grace@zzbank.mu", email_sent: false, error: "email_not_sent" }] };
+    const { h } = handler(APPROVE(PROV), port(() => result)); const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(invite.mock.calls.map((c: any[]) => c[1])).toEqual(["ada@zzbank.mu", "grace@zzbank.mu"]);
-    expect(r.body.invites).toHaveLength(2);
+    expect(r.code).toBe(200);
+    expect(r.body.invites[0]).toEqual({ email: "ada@zzbank.mu", email_sent: true });
+    expect(r.body.invites[1].email).toBe("grace@zzbank.mu");
+    expect(r.body.invites[1].error).toContain("Re-send");
   });
 
-  it("one failed invite does not stop the other", async () => {
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } }, "api.change_request_record_result": { v: { id: CR } } });
-    const inv = vi.fn(async (_a: string, email: string) => {
-      if (email === "ada@zzbank.mu") throw new InviteError(502, "not sent");
-      return { email_sent: true };
-    });
-    const { h } = handler(db, port(() => ({ admins: [{ email: "ada@zzbank.mu" }, { email: "grace@zzbank.mu" }] })), inv);
-    const r = res();
+  it("an administrator portal-api did not report is shown as not sent, not assumed sent", async () => {
+    const result = { admins: [{ email: "ada@zzbank.mu" }, { email: "grace@zzbank.mu" }], ...sent("ada@zzbank.mu") };
+    const { h } = handler(APPROVE(PROV), port(() => result)); const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(r.body.invites).toEqual([{ email: "ada@zzbank.mu", error: "not sent" }, { email: "grace@zzbank.mu", email_sent: true }]);
+    expect(r.body.invites[1]).toEqual({ email: "grace@zzbank.mu", error: expect.stringContaining("Re-send") });
   });
 
   it.each([
@@ -163,105 +161,56 @@ describe("/api/applications (portal admin site)", () => {
       { name: "Alan Turing", email: "alan@zzbank.mu" }, { name: "Grace Hopper", email: "grace@zzbank.mu" }]);
   });
 
-  it("provision_approve invites every created administrator", async () => {
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } }, "api.change_request_record_result": { v: { id: CR } } });
+  it("provision_approve reports every created administrator", async () => {
     const three = ["ada@zzbank.mu", "alan@zzbank.mu", "grace@zzbank.mu"];
-    const inv = vi.fn(async () => ({ email_sent: true }));
-    const { h } = handler(db, port(() => ({ admins: three.map((email) => ({ email })) })), inv);
+    const { h } = handler(APPROVE(PROV), port(() => ({ admins: three.map((email) => ({ email })), ...sent(...three) })));
     const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(inv.mock.calls.map((c: any[]) => c[1])).toEqual(three);
-    expect(r.body.invites).toHaveLength(3);
-  });
-
-  it("an invite failure after provisioning is reported, not hidden, and does not undo the bank", async () => {
-    const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } }, "api.change_request_record_result": { v: { id: CR } } });
-    const inv = vi.fn(async () => { throw new InviteError(502, "Couldn't reach the sign-in service. The invitation was not sent"); });
-    const { h } = handler(db, port(() => ({ admin_email: "ada@zzbank.mu" })), inv);
-    const r = res();
-    await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(r.code).toBe(200);
-    expect(r.body.invite).toEqual({ email: "ada@zzbank.mu", error: "Couldn't reach the sign-in service. The invitation was not sent" });
-    expect(db.calls.some((c) => c.sql.includes("record_result"))).toBe(true);
+    expect(r.body.invites).toEqual(three.map((email) => ({ email, email_sent: true })));
   });
 
   it("provision_approve refuses a change request that is not a provisioning (and sends nothing)", async () => {
     const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.suspend" } } } });
-    const { h, portal, invite } = handler(db); const r = res();
+    const { h, portal } = handler(db); const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(r.code).toBe(400); expect(portal).not.toHaveBeenCalled(); expect(invite).not.toHaveBeenCalled();
+    expect(r.code).toBe(400); expect(portal).not.toHaveBeenCalled();
   });
 
-  it("a portal refusal of provisioning (e.g. email in use) is surfaced and nothing is invited", async () => {
+  it("a portal refusal of provisioning (e.g. email in use) is surfaced and nothing is recorded", async () => {
     const db = fakeAdmin({ "api.change_request_approve": { v: { command: { op: "institution.provision", args: { request_id: APP } } } } });
     const p = port(() => { throw new PortalApiError(409, "email_in_use", "That contact email already has a portal account."); });
-    const { h, invite } = handler(db, p); const r = res();
+    const { h } = handler(db, p); const r = res();
     await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-    expect(r.code).toBe(409); expect(invite).not.toHaveBeenCalled();
+    expect(r.code).toBe(409);
     expect(db.calls.some((c) => c.sql.includes("record_result"))).toBe(false);
   });
 
-  it("resend_invite needs applications.review and forwards the caller's own token", async () => {
-    const db = fakeAdmin(); const { h, invite } = handler(db); const r = res();
-    await h(post({ action: "resend_invite", email: " Ada@ZZBank.mu " }), r);
-    expect(r.code).toBe(200);
-    expect(db.calls[0]!.sql).toContain("api.require_permission('applications.review')");
-    expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ada@zzbank.mu");
-  });
-
-  it("resend_invite surfaces ficium-auth's refusal", async () => {
-    const db = fakeAdmin();
-    const { h } = handler(db, undefined, vi.fn(async () => { throw new InviteError(409, "That account is already active."); }));
-    const r = res();
-    await h(post({ action: "resend_invite", email: "ada@zzbank.mu" }), r);
-    expect(r.code).toBe(409); expect(r.body.error).toContain("already active");
-  });
-
-  describe("Keycloak mode (portal-api owns sign-in)", () => {
+  describe("resend_invite (portal-api owns bank logins, Keycloak)", () => {
     const INST = "88888888-8888-4888-8888-888888888888";
-    it("provision_approve reports the invites portal-api sent and never asks ficium-auth", async () => {
-      const command = { op: "institution.provision", command_id: CR, maker_sub: "m", args: { request_id: APP } };
-      const db = fakeAdmin({ "api.change_request_approve": { v: { command } }, "api.change_request_record_result": { v: { id: CR } } });
-      const result = { institution_id: INST, identity: "keycloak",
-        invites: [{ email: "ada@zzbank.mu", email_sent: true }, { email: "grace@zzbank.mu", email_sent: false, error: "email_not_sent" }] };
-      const { h, invite } = handler(db, port(() => result)); const r = res();
-      await h(post({ action: "provision_approve", id: CR, version: 1 }), r);
-      expect(r.code).toBe(200);
-      expect(invite).not.toHaveBeenCalled();
-      expect(r.body.invites[0]).toEqual({ email: "ada@zzbank.mu", email_sent: true });
-      expect(r.body.invites[1].email).toBe("grace@zzbank.mu");
-      expect(r.body.invites[1].error).toContain("Re-send");
-    });
 
-    it("resend_invite goes to portal-api institution.resend_invite when the bank is known", async () => {
+    it("needs applications.review and goes to portal-api institution.resend_invite", async () => {
       const db = fakeAdmin();
       const p = port((c) => { expect(c.op).toBe("institution.resend_invite"); return { email_sent: true }; });
-      const { h, portal, invite } = handler(db, p); const r = res();
+      const { h, portal } = handler(db, p); const r = res();
       await h(post({ action: "resend_invite", email: "Ada@ZZBank.mu", institution_id: INST }), r);
       expect(r.code).toBe(200);
       expect(r.body).toEqual({ invite: { email_sent: true } });
       expect(portal).toHaveBeenCalledWith("commands",
         expect.objectContaining({ op: "institution.resend_invite", args: { institution_id: INST, email: "ada@zzbank.mu" } }), "staff-token");
-      expect(invite).not.toHaveBeenCalled();
       expect(db.calls[0]!.sql).toContain("api.require_permission('applications.review')");
     });
 
-    it("resend_invite falls back to ficium-auth when portal-api says sign-in is not Keycloak", async () => {
-      const db = fakeAdmin();
-      const p = port(() => { throw new PortalApiError(409, "identity_mode", "ficium-auth re-sends"); });
-      const { h, invite } = handler(db, p); const r = res();
-      await h(post({ action: "resend_invite", email: "ada@zzbank.mu", institution_id: INST }), r);
-      expect(r.code).toBe(200);
-      expect(invite).toHaveBeenCalledWith("Bearer staff-token", "ada@zzbank.mu");
+    it("needs the bank", async () => {
+      const { h, portal } = handler(fakeAdmin()); const r = res();
+      await h(post({ action: "resend_invite", email: "ada@zzbank.mu" }), r);
+      expect(r.code).toBe(400); expect(portal).not.toHaveBeenCalled();
     });
 
-    it("resend_invite surfaces any other portal-api refusal (e.g. already active)", async () => {
-      const db = fakeAdmin();
+    it("surfaces portal-api's refusal (e.g. already active)", async () => {
       const p = port(() => { throw new PortalApiError(409, "already_active", "That person has already set a password."); });
-      const { h, invite } = handler(db, p); const r = res();
+      const { h } = handler(fakeAdmin(), p); const r = res();
       await h(post({ action: "resend_invite", email: "ada@zzbank.mu", institution_id: INST }), r);
       expect(r.code).toBe(409); expect(r.body.error).toContain("already set a password");
-      expect(invite).not.toHaveBeenCalled();
     });
   });
 });

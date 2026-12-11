@@ -104,13 +104,12 @@ export function _resetTokenCache(): void { cached = null; }
 
 // ---------------------------------------------------------------------------------------------
 // Staff accounts (ADR 0008 step 3d): the Team page's invite, reset, lookup and sign-out, through
-// the same service client (manage-users + view-users). Same results as the ficium-auth module
-// (_lib/staff-login.ts) so team.ts keeps one shape. Nobody sees a password or a link: Keycloak
+// the same service client (manage-users + view-users), in the shapes of _lib/staff-login.ts. Nobody sees a password or a link: Keycloak
 // emails the person a set-up link (execute-actions-email), valid for 24 hours.
 // The admin DB has already decided who may do what (four-eyes); these calls only carry it out.
 // ---------------------------------------------------------------------------------------------
 
-/** Keycloak manages staff logins once its service client is configured; until then ficium-auth does. */
+/** The staff provisioner client is configured (a call without it fails with 502). */
 export const staffAccountsInKeycloak = (env: Env = process.env): boolean =>
   !!(env.KC_STAFF_PROVISIONER_ID?.trim() && env.KC_STAFF_PROVISIONER_SECRET && env.KC_STAFF_ISSUER?.trim());
 

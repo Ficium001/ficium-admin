@@ -8,7 +8,7 @@ import { EXPECTED_MIGRATIONS } from "../_lib/expected-migrations.js";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const ENV = {
-  FICIUM_AUTH_URL: "https://auth.example",
+  KC_STAFF_ISSUER: "https://auth.example/realms/ficium-staff",
   APP_ADMIN_SYNC_URL: "https://app.example/api/internal?op=admin-sync",
   PORTAL_API_URL: "https://portal.example",
   VERCEL_ENV: "production",
@@ -32,7 +32,7 @@ function net(routes: Record<string, () => Response | Promise<Response>>) {
 }
 
 const HEALTHY = {
-  "https://auth.example/.well-known/jwks.json": () => json(200, { keys: [{ kid: "a" }, { kid: "b" }] }),
+  "https://auth.example/realms/ficium-staff/protocol/openid-connect/certs": () => json(200, { keys: [{ kid: "a" }, { kid: "b" }] }),
   "https://app.example/api/keepalive": () => json(200, { ok: true, data: { ok: true, ms: 40 } }),
   "https://portal.example/health": () => json(200, { status: "ok", service: "ficium-portal-api", version: "1.4.0" }),
   [STATUS_URL("ficium")]: deployed("Vercel"),
@@ -41,7 +41,7 @@ const HEALTHY = {
     { context: "Vercel – ficium-portal-admin", state: "success", description: "Deployment has completed", updated_at: "2026-11-19T10:00:00Z" },
     { context: "Vercel – ficium-admin", state: "success", description: "Deployment has completed", updated_at: "2026-11-19T10:00:00Z" }] }),
   [STATUS_URL("ficium-portal-api")]: deployed("cheerful-fascination - ficium-portal-api"),
-  [STATUS_URL("ficium-auth")]: deployed("cheerful-fascination - ficium-auth"),
+  [STATUS_URL("ficium-identity")]: deployed("cheerful-fascination - ficium-identity"),
 };
 const CRED_OK = { today: "2026-11-19", expired: [], due_soon: [], no_date: 0, tracked: 12 };
 
@@ -128,8 +128,8 @@ describe("probes", () => {
   });
 
   it("deploys: a stuck build needs attention, a running one does not", async () => {
-    const pending = (created: string) => ({ [STATUS_URL("ficium-auth")]: () => json(200, { sha: "fb7e2e8000", statuses: [
-      { context: "cheerful-fascination - ficium-auth", state: "pending", created_at: created }] }) });
+    const pending = (created: string) => ({ [STATUS_URL("ficium-identity")]: () => json(200, { sha: "fb7e2e8000", statuses: [
+      { context: "cheerful-fascination - ficium-identity", state: "pending", created_at: created }] }) });
     const now = Date.parse("2026-11-19T10:00:00Z");
     expect((await deployProbe(DEPLOYS.deploy_auth!, ctx({}, pending("2026-11-19T09:55:00Z")).c, now)).status).toBe("up");
     const stuck = await deployProbe(DEPLOYS.deploy_auth!, ctx({}, pending("2026-11-19T09:00:00Z")).c, now);
@@ -179,9 +179,9 @@ describe("probes", () => {
 
   it("identity: down when unreachable, refusing, or serving no keys", async () => {
     for (const [routes, why] of [
-      [{ "https://auth.example/.well-known/jwks.json": () => { throw new Error("ECONNREFUSED"); } }, /reached/],
-      [{ "https://auth.example/.well-known/jwks.json": () => json(503, {}) }, /503/],
-      [{ "https://auth.example/.well-known/jwks.json": () => json(200, { keys: [] }) }, /no signing keys/],
+      [{ "https://auth.example/realms/ficium-staff/protocol/openid-connect/certs": () => { throw new Error("ECONNREFUSED"); } }, /reached/],
+      [{ "https://auth.example/realms/ficium-staff/protocol/openid-connect/certs": () => json(503, {}) }, /503/],
+      [{ "https://auth.example/realms/ficium-staff/protocol/openid-connect/certs": () => json(200, { keys: [] }) }, /no signing keys/],
     ] as const) {
       resetProbeWindow();
       const r = await runProbe("identity", ctx({}, routes as any).c);
@@ -281,7 +281,7 @@ describe("probes", () => {
   });
 
   it("refuses non-https service addresses", async () => {
-    const r = await runProbe("identity", ctx({ env: { FICIUM_AUTH_URL: "http://auth.example" } }).c);
+    const r = await runProbe("identity", ctx({ env: { KC_STAFF_ISSUER: "http://auth.example/realms/ficium-staff" } }).c);
     expect(r.status).toBe("not_configured");
   });
 
@@ -339,7 +339,7 @@ describe("service health endpoint", () => {
     await handler({ method: "POST", headers: authed, body: { op: "probe", key: "identity" } }, r);
     expect(r.code).toBe(200);
     expect(r.body.results).toHaveLength(1);
-    expect(urls).toEqual(["https://auth.example/.well-known/jwks.json"]);
+    expect(urls).toEqual(["https://auth.example/realms/ficium-staff/protocol/openid-connect/certs"]);
   });
 
   it.each([
