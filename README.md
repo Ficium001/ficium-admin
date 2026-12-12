@@ -325,76 +325,14 @@ admin** project; without them every event fails and backs off, and the health ch
 The old direct App DB connection (`APP_DB_SYNC_URL`, `APP_DB_CA_CERT`, role `ficium_admin_sync`) was
 removed on 2026-11-24: no service holds credentials to another service's database.
 
-### Deploying the portal admin site
-
-1. Vercel -> Add New -> Project -> import `Ficium001/ficium-admin` again, name it e.g.
-   `ficium-portal-admin`. Framework preset: Vite.
-2. Environment variables (Production only):
-
-| Name | Value |
-|---|---|
-| `ADMIN_SITE`, `VITE_ADMIN_SITE` | `portal` |
-| `ADMIN_DB_API_URL` | Neon pooled host, user `portal_admin_backend`, database `portal_admin` |
-| `FICIUM_AUTH_URL`, `PLATFORM_INSTITUTION_ID`, `STAFF_ROLES`, `STAFF_EMAIL_DOMAIN` | same as the app admin site |
-| `PORTAL_API_URL` | `https://<portal-api host>` |
-| `ADMIN_PORTAL_SIGNING_KEY` | a new random key (`openssl rand -hex 32`); put the same value in portal-api's `ADMIN_COMMAND_VERIFY_KEYS` on Railway |
-
-3. Neon: create the login `portal_admin_backend` (in role `portal_admin_api`) in the SQL editor,
-   as for `app_admin_backend`. Never paste its password into a chat.
-4. No Vercel cron and no `ADMIN_DB_WORKER_URL` / `APP_DB_*` on this project: the portal site has
-   no outbox worker and no App DB access.
-
-Migrations applied to `portal_admin`: `0001_platform`, `0002_portal_compliance`, `0003_change_requests`, `0004_require_permission` (2026-10-27), `0005_ops_health` (2026-10-30), `0006_commission` (confirmed live 2026-11-25).
-
-**Alerts.** The app admin's hourly dispatcher logs `ALERT ops health …` when the audit chain fails
-verification, a sync event is dead-lettered, or a change has waited over 2 hours. Route that log line
-to email or Slack with a Vercel log drain; until then it is visible on the Audit page of each site.
-
-`0003` is the one four-eyes workflow for every portal change: each op portal-api accepts is a row in `governance.op` (who may ask, who may approve). New modules add rows there, not new tables.
-
 ## Deploy
 
-The app **fails closed**: until Cloudflare Access is configured it answers 503 to everything, and a direct
-visit to the `*.vercel.app` URL without an Access token gets 401. Deploying first is safe.
-
-### 1. Database logins (you — never paste passwords into a chat)
-Created in the Neon SQL Editor with `neondb` selected (never with the console's *Add role* button, which
-grants `neon_superuser`): `app_admin_backend` (in role `app_admin_api`) and `app_admin_worker` (in role
-`app_admin_dispatcher`). See [`db/admin-db/README.md`](db/admin-db/README.md). Nothing on the App DB:
-this site reaches the borrower app through its API only.
-
-### 2. Vercel project
-Vercel -> Add New -> Project -> import `Ficium001/ficium-admin` (grant the Vercel GitHub app access to this
-private repo if asked). Framework preset: **Vite** (auto-detected). Environment variables, **Production only**:
-
-| Name | Value |
-|---|---|
-| `ADMIN_DB_API_URL` | Neon pooled host, user `app_admin_backend`, database `app_admin` (no `?sslmode`) |
-| `ADMIN_DB_WORKER_URL`, `APP_ADMIN_SYNC_URL`, `APP_ADMIN_SYNC_SIGNING_KEY`, `CRON_SECRET` | see *Publish path* below |
-| `STAFF_EMAIL_DOMAIN` | `ficium.net` |
-| `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | leave unset until step 4 (the app stays closed) |
-
-Settings -> Deployment Protection: keep **Vercel Authentication** on so preview URLs are not public.
-Secrets are managed in **Doppler** (`ficium-admin/prd`, synced to Vercel Production); don't edit them in Vercel.
-Note: Vercel Hobby is non-commercial only. Staying on Hobby is a deliberate choice for the working model;
-move to Pro before real customers.
-
-### 3. Domain
-Add the admin address (e.g. `admin.ficium.net`) in Vercel -> Domains, and create the DNS record Vercel shows.
-Cloudflare Access can only protect a hostname in a Cloudflare zone, so `ficium.net` DNS must be on Cloudflare
-and the record **proxied** (orange cloud).
-
-### 4. Cloudflare Access
-Zero Trust -> Access -> Applications -> Add -> Self-hosted:
-- Application domain: the admin address.
-- Policy: *Allow*, emails ending in `@ficium.net` (or named people only); require MFA.
-- Copy the **Application Audience (AUD) tag** and your team domain into `CF_ACCESS_AUD` / `CF_ACCESS_TEAM_DOMAIN`
-  in Vercel, then redeploy.
-
-### 5. Verify (from a phone is fine)
-1. `https://<project>.vercel.app/api/kyc` -> 401 "Sign in through Ficium Access" (or 503 before step 4). Never 200.
-2. `https://<admin address>` -> Cloudflare login, then the KYC checks page with your email top-right.
-3. Flip a non-critical check off and on with a reason; the change appears in the history list.
+Both sites run on **Cloudflare Workers** (static frontend, `wrangler.jsonc`) with their APIs on
+**Railway** (`admin-app-api`, `admin-portal-api`, Singapore, private network only), reached through
+the Cloudflare Tunnel; `/api/*` stays same-origin. Merging to `main` deploys both. Every variable comes
+from Doppler `ficium-admin` (`uat_app`, `uat_portal`; production gets `prd_app`, `prd_portal`), never set
+in Railway or Cloudflare directly. Hosts, Access and the Tunnel are in `ficium-infra` (Terraform).
+Details: [docs/CLOUDFLARE_RAILWAY.md](docs/CLOUDFLARE_RAILWAY.md).
 
 ## Offers
 
@@ -413,14 +351,12 @@ draft ──approve (reason)──► approved ──publish──► published 
   admin (e.g. `compliance` role) is needed to approve offers.
 - A published offer leaves the borrower feed on its own at expiry or 30 days after the last verification.
   Use *Record re-verification* to keep it live.
-- **Images** go to the public Vercel Blob store `ficium-admin-blob` (region `bom1`, path `offers/…`,
-  unguessable URLs). Auth is **OIDC**: on Vercel, `@vercel/blob`'s server `put()` uses the short-lived
-  per-request OIDC token plus `BLOB_STORE_ID`, so there is **no long-lived blob token**. Keep the store
-  connected to **Production only** — Preview deployments also receive OIDC tokens and must not be able to
-  write. JPEG/PNG/WebP, 2 MB max, content is checked against the declared type. If an upload ever fails
-  with a credentials error, check the connection and `BLOB_STORE_ID` first; adding a read-write token is a
-  fallback, not the default.
-- The borrower app only renders images from `*.public.blob.vercel-storage.com` and only reads
+- **Images** go to the R2 bucket `ficium-media-<env>`, served at `media<suffix>.ficium.net`
+  (path `offers/<uuid>.<ext>`, unguessable, create-only so an approved image can't be swapped).
+  The admin app API writes with an R2 token scoped to that one bucket (Doppler `ficium-admin` app
+  config: `R2_*`, `MEDIA_PUBLIC_URL`); the portal admin API holds no media key. JPEG/PNG/WebP, 2 MB
+  max, content checked against the declared type. Missing or partial R2 config fails closed.
+- The borrower app only renders images from the media host (`offers/` path) and only reads
   `public.offer_listing`. This app never reads borrower tables.
 
 ## Admin database (Neon)

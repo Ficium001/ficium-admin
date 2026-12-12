@@ -36,9 +36,8 @@ export type OfferInput = {
   source_url: string | null; consent_ref: string | null; verified_at: string | null;
 };
 
-// Images must come from our own upload (R2 media host). The Vercel Blob host is
-// accepted only until the last legacy image is re-uploaded; remove it with Vercel.
-const IMAGE_HOST = /^https:\/\/(media(-[a-z]+)?\.ficium\.net\/offers\/|[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/)/i;
+// Images must come from our own upload: the R2 media host, offers/ path only.
+const IMAGE_HOST = /^https:\/\/media(-[a-z]+)?\.ficium\.net\/offers\//i;
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const opt = (v: unknown) => { const s = str(v); return s === "" ? null : s; };
 const iso = (v: unknown) => { const s = opt(v); if (s === null) return null; const t = Date.parse(s); return Number.isNaN(t) ? undefined : new Date(t).toISOString(); };

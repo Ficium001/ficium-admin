@@ -17,7 +17,7 @@ function req(body: Buffer, type: string, method = "POST") {
 
 describe("POST /api/offer-image", () => {
   it("stores a real PNG under offers/ and returns its URL", async () => {
-    const put = vi.fn(async () => ({ url: "https://abc.public.blob.vercel-storage.com/offers/x.png" }));
+    const put = vi.fn(async () => ({ url: "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.png" }));
     const r = res();
     await makeHandler({ requireStaff: staff, put })(req(PNG, "image/png"), r);
     expect(r.code).toBe(200);

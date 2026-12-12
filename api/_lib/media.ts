@@ -5,9 +5,6 @@
  * The R2 key is an API token scoped to the one bucket (Object Read & Write).
  * Writes are create-only (If-None-Match: *): an existing object can never be
  * overwritten, so a published image can't be swapped behind an approved offer.
- *
- * Vercel Blob stays as a fallback only while the Vercel deployment still runs
- * (no R2 config there); delete it with Vercel.
  */
 import { AwsClient } from "aws4fetch";
 
@@ -49,15 +46,9 @@ export function r2Put(env: Env, fetchImpl: typeof fetch = fetch): Put | null {
   };
 }
 
-/** Legacy: Vercel Blob, only on the Vercel deployment until it is retired. */
-const vercelPut: Put = async (path, body, contentType) => {
-  const { put } = await import("@vercel/blob");
-  return put(path, body, { access: "public", contentType, addRandomSuffix: true, cacheControlMaxAge: 31_536_000 });
-};
 
 export function mediaPut(env: Env = process.env): Put {
   const r2 = r2Put(env);
   if (r2) return r2;
-  if (env.VERCEL) return vercelPut;
   return async () => { throw new MediaNotConfigured("Media storage is not configured (R2_* / MEDIA_PUBLIC_URL)"); };
 }
