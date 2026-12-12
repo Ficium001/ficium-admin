@@ -8,7 +8,7 @@ const ID = "2b9e1c1e-6f1a-4c55-9d8e-0a1b2c3d4e5f";
 const good = {
   institution_name: "Bank A", category: "borrow", product_type: "leasing",
   caption: "New vehicles from a great rate", headline: "From 6.25% p.a.", terms: "MUR 200k–2M · up to 7 years",
-  image_url: "https://abc123.public.blob.vercel-storage.com/offers/x-123.webp", image_alt: "A car",
+  image_url: "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp", image_alt: "A car",
   expires_at: "2026-12-31T23:59:59.000Z", verified_at: "2026-10-20T12:00:00.000Z",
   source_url: "https://bank.example/rates", consent_ref: "Email 21 Oct from J. Doe",
 };

@@ -16,7 +16,6 @@
     "deploy": "node scripts/write-runtime-config.mjs dist && npx --yes wrangler@4.169.1 deploy"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0",
     "aws4fetch": "1.0.20",
     "jose": "^6.2.19",
     "pg": "^8.13.0",

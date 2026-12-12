@@ -1,6 +1,6 @@
 # Admin sites on Cloudflare, admin API on Railway
 
-ficium-infra ADR 0007. Vercel keeps working until cutover; nothing here
+ficium-infra ADR 0007. Vercel was retired on 12 Dec 2026; nothing here
 changes it.
 
 ## Frontends (Cloudflare Workers, static assets)
@@ -36,14 +36,10 @@ Public networking off; reached only through `cloudflared`.
 The local dev auth bypass (`ALLOW_DEV_AUTH`) is refused on any hosted
 deployment: Vercel, Railway, or `NODE_ENV=production` (which the image sets).
 
-## Before cutover
+## Cutover (done 12 Dec 2026)
 
-- The 12-function Vercel cap check in CI can go once Vercel is retired.
-- `outbox-dispatch` is called by a Supabase cron through a URL in Supabase
-  Vault. Access covers the admin host, so the cron sends an Access service
-  token valid for that one path (ficium-infra `machine_access.tf`, Ficium001/ficium
-  migration `admin_outbox_cf_access`), plus `CRON_SECRET` as before.
-- Offer images: uploads go to R2 (`api/_lib/media.ts`) when `R2_*` and
-  `MEDIA_PUBLIC_URL` are set; Vercel Blob is the fallback on Vercel only.
-  After cutover, re-upload the one legacy image, then delete `@vercel/blob`,
-  the fallback and the Blob host in `IMAGE_HOST` and the CSP.
+- `outbox-dispatch` is called by a Supabase cron through `https://admin-app<suffix>.ficium.net/api/outbox-dispatch`
+  with an Access service token valid for that path only, plus `CRON_SECRET`.
+- Offer images are stored in R2 (`api/_lib/media.ts`), served at `media<suffix>.ficium.net`.
+- Vercel, Vercel Blob and the 12-function CI check are gone. Several API files still bundle
+  modules behind `?module=` from that limit; splitting them is optional.

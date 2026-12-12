@@ -35,8 +35,8 @@ describe("R2 media storage", () => {
     await expect(put(KEY, Buffer.from("x"), "image/png")).rejects.toThrow(/412/);
   });
 
-  it("uses Vercel Blob only on Vercel, and fails off it", async () => {
-    expect(mediaPut({ VERCEL: "1" })).toBeTypeOf("function");
+  it("fails closed when R2 is not configured", async () => {
     await expect(mediaPut({})(KEY, Buffer.from("x"), "image/png")).rejects.toThrow(MediaNotConfigured);
+    await expect(mediaPut({ VERCEL: "1" })(KEY, Buffer.from("x"), "image/png")).rejects.toThrow(MediaNotConfigured);
   });
 });

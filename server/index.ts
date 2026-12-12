@@ -34,7 +34,7 @@ const PORT = Number(process.env.PORT ?? 8080);
 const HOST = process.env.HOST ?? "::";
 const MAX_BODY = Number(process.env.MAX_BODY_BYTES ?? DEFAULT_MAX_BODY_BYTES);
 const TRUST_CF = process.env.TRUST_CF_CONNECTING_IP === "true";
-const HANDLER_TIMEOUT_MS = 30_000; // the longest Vercel maxDuration in vercel.json
+const HANDLER_TIMEOUT_MS = 30_000; // longest handler budget
 const SHUTDOWN_GRACE_MS = 25_000;
 
 let draining = false;
