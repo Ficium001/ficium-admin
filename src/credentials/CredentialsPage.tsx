@@ -9,12 +9,12 @@ import { SITE } from "../site";
 import { load, save, retire, type Draft, type Entry, type Kind, type View } from "./api";
 
 const MIN_REASON = 10;
-export const KIND: Record<Kind, string> = {
+const KIND: Record<Kind, string> = {
   api_key: "API key", token: "Access token", signing_key: "Signing key", password: "Password or login",
   certificate: "Certificate", account: "Account or membership",
 };
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const fmtDay = (iso: string | null) => (iso ? DAY.format(new Date(`${iso}T00:00:00Z`)) : "—");
+const fmtDay = (iso: string | null) => (iso ? DAY.format(new Date(`${iso}T00:00:00Z`)) : "—");
 
 /** The "Replace by" cell: the date, and how urgent it is, in words. */
 export function dueText(e: Entry): { text: string; pill: "" | "ok" | "warn" | "danger" } {

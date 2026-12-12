@@ -7,17 +7,17 @@ import { useEffect, useState } from "react";
 import { load, logRequest, act, saveRetention, type Action, type Kind, type Channel, type NewRequest, type Request, type Retention, type View } from "./api";
 
 const MIN = 10;
-export const KIND: Record<Kind, string> = {
+const KIND: Record<Kind, string> = {
   access: "Copy of their data", correction: "Correct their data", erasure: "Delete their data", restriction: "Limit how it is used",
   objection: "Object to how it is used", automated_decision: "Question an automated decision", withdraw_consent: "Withdraw consent",
 };
-export const CHANNEL: Record<Channel, string> = { email: "Email", app: "In the app", letter: "Letter", phone: "Phone", in_person: "In person", other: "Other" };
-export const STATUS: Record<Request["status"], { text: string; pill: "" | "ok" | "warn" | "danger" }> = {
+const CHANNEL: Record<Channel, string> = { email: "Email", app: "In the app", letter: "Letter", phone: "Phone", in_person: "In person", other: "Other" };
+const STATUS: Record<Request["status"], { text: string; pill: "" | "ok" | "warn" | "danger" }> = {
   received: { text: "Received", pill: "" }, in_progress: { text: "In progress", pill: "" },
   completed: { text: "Completed", pill: "ok" }, refused: { text: "Refused", pill: "warn" }, withdrawn: { text: "Withdrawn", pill: "" },
 };
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const fmtDay = (iso: string | null) => (iso ? DAY.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : "—");
+const fmtDay = (iso: string | null) => (iso ? DAY.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : "—");
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function deadline(r: Request): { text: string; pill: "" | "ok" | "warn" | "danger" } {

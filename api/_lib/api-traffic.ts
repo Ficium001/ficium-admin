@@ -31,9 +31,8 @@ import { portalApi, bearer, sign, PortalApiError, type PortalCall } from "./port
 import { currentSite } from "./site.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";
+import type { Req, Res } from "./http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 type Env = Record<string, string | undefined>;
 
 export type Policy = { channel: string; state: "enabled" | "paused"; version: number; reason: string | null; changed_at: string; changed_by?: string };

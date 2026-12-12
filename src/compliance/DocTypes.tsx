@@ -11,7 +11,7 @@ import {
   type DocType, type DocTypeDraft, type DocTypeRequest, type DocTypesView,
 } from "./api";
 
-export const TYPE_LABEL: Record<string, string> = {
+const TYPE_LABEL: Record<string, string> = {
   commercial_bank: "Commercial banks", fintech: "Fintechs", micro_credit: "Micro-credit", leasing: "Leasing",
   insurance: "Insurance", cooperative: "Cooperatives", other: "Other",
 };

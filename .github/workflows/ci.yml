@@ -18,6 +18,10 @@ jobs:
         run: node scripts/expected-migrations.mjs --check
       - run: npm run typecheck
       - run: npm test
+      - name: Dead-code guard (no orphaned files, unused deps, exports or types, no duplicate exports)
+        run: npx knip --include files,dependencies,exports,types,duplicates
+        env:
+          KNIP_DISABLE_RAW_TRANSFER: "1"
       - run: npm run build
       - name: No more than 12 Vercel functions (Hobby cap)
         run: |

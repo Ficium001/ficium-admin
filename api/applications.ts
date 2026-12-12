@@ -29,9 +29,8 @@ import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { randomUUID } from "node:crypto";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown; query?: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

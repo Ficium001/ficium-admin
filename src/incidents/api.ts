@@ -1,11 +1,11 @@
 import { apiFetch } from "../auth/client";
 
 export type Kind = "outage" | "degraded" | "security" | "data" | "third_party" | "change" | "other";
-export type Status = "investigating" | "mitigated" | "resolved" | "closed";
+type Status = "investigating" | "mitigated" | "resolved" | "closed";
 export type Action = "update" | "severity" | "take" | "mitigated" | "resolved" | "personal_data" | "breach_reported"
   | "breach_not_reported" | "people_told" | "root_cause" | "follow_up" | "follow_up_done" | "close";
-export type Event = { at: string; by: string | null; kind: string; text: string };
-export type FollowUp = { id: string; text: string; owner: string; due_on: string | null; done_at: string | null; done_by: string | null };
+type Event = { at: string; by: string | null; kind: string; text: string };
+type FollowUp = { id: string; text: string; owner: string; due_on: string | null; done_at: string | null; done_by: string | null };
 export type Incident = {
   id: string; ref: string; title: string; severity: 1 | 2 | 3; kind: Kind; service_key: string | null; impact: string;
   started_at: string; detected_at: string; mitigated_at: string | null; resolved_at: string | null; closed_at: string | null; status: Status;

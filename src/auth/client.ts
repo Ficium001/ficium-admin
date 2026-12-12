@@ -11,8 +11,6 @@ const listeners = new Set<() => void>();
 export const onAuthChange = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const set = (t: string | null) => { token = t; listeners.forEach((f) => f()); };
 
-export class AuthFailure extends Error { constructor(public status: number, message: string) { super(message); } }
-
 type TokenResponse = { access_token?: string };
 
 /** For display/routing only — the server verifies every request. */

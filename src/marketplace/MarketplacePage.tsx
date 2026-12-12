@@ -6,10 +6,10 @@
 import { useEffect, useState } from "react";
 import { load, type Days, type Loaded, type Marketplace, type Spread, type Week } from "./api";
 
-export const WINDOWS: { days: Days; label: string }[] = [
+const WINDOWS: { days: Days; label: string }[] = [
   { days: 7, label: "7 days" }, { days: 30, label: "30 days" }, { days: 90, label: "90 days" }, { days: 365, label: "12 months" },
 ];
-export const STATUS_LABEL: Record<string, string> = {
+const STATUS_LABEL: Record<string, string> = {
   open: "Open, taking bids", awaiting_consent: "Waiting for a co-borrower to agree", accepted: "Accepted",
   deal_declined: "Accepted, then declined by the bank", expired: "Expired without a deal",
   rejected: "Bids turned down by the borrower", closed: "Cancelled by the borrower",

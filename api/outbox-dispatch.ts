@@ -17,9 +17,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { dispatch, type Stats } from "./_lib/outbox.js";
 import { liveDeps, healthCheck, type Health } from "./_lib/sync-db.js";
 import { onlyOn } from "./_lib/site.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 export type Deps = { run: () => Promise<Stats>; health: () => Promise<Health>; env: Record<string, string | undefined> };
 
 const digest = (s: string) => createHash("sha256").update(s).digest();

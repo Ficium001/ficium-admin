@@ -1,7 +1,7 @@
 import { apiFetch } from "../auth/client";
 
-export type Settings = Record<string, boolean | number | string> & { updated_at?: string };
-export type Change = { id: number; changed_at: string; check_key: string; old_value: boolean; new_value: boolean;
+type Settings = Record<string, boolean | number | string> & { updated_at?: string };
+type Change = { id: number; changed_at: string; check_key: string; old_value: boolean; new_value: boolean;
   actor: string; reason: string; requested_by: string | null };
 export type Request = { id: string; check_key: string; reason: string; status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
   maker: string; checker: string | null; decision_note: string | null; created_at: string; expires_at: string;

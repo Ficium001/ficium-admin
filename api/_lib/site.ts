@@ -1,3 +1,4 @@
+import type { Res } from "./http.js";
 /**
  * One codebase, two sites. Each Vercel project sets ADMIN_SITE:
  *   app    (default) — borrower-app admin: KYC, offers, team. Admin DB: app_admin.
@@ -10,7 +11,6 @@ type Env = Record<string, string | undefined>;
 
 export const currentSite = (env: Env = process.env): Site => (env.ADMIN_SITE === "portal" ? "portal" : "app");
 
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 /** An endpoint that exists on one site only answers 404 on the other. */
 export function onlyOn<Req, R extends Res>(site: Site, handler: (req: Req, res: R) => unknown, env: Env = process.env) {

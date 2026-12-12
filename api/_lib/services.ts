@@ -28,9 +28,8 @@ import { appEndpointProblem } from "./app-endpoint.js";
 import { appReleases, type AppReleases } from "./app-releases.js";
 import { readDrift, driftAlerts, hasDrift, dbFor } from "./schema-drift.js";
 import { readCredentialAlerts, names } from "./credential-alerts.js";
+import type { Req, Res } from "./http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 type Env = Record<string, string | undefined>;
 
 /**

@@ -1,7 +1,7 @@
 import { apiFetch } from "../auth/client";
 
 export type Kind = "api_key" | "token" | "signing_key" | "password" | "certificate" | "account";
-export type State = "expired" | "due_soon" | "no_date" | "ok" | "retired";
+type State = "expired" | "due_soon" | "no_date" | "ok" | "retired";
 export type Entry = {
   key: string; label: string; kind: Kind; purpose: string; env_names: string; stored_in: string; used_by: string; owner: string;
   expires_on: string | null; rotated_on: string | null; rotate_every_days: number | null;

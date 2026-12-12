@@ -1,6 +1,6 @@
 import { apiFetch } from "../auth/client";
 
-export type Login = {
+type Login = {
   email: string; username: string; activated: boolean; mfa_enabled: boolean;
   locked: boolean; active: boolean; last_login_at: string | null;
 };
@@ -13,7 +13,7 @@ export type Group = {
   code: string; label: string; description: string; is_system: boolean; locked: boolean; retired: boolean;
   permissions: string[]; members: { id: string; display_name: string; status: string }[];
 };
-export type Permission = { code: string; description: string };
+type Permission = { code: string; description: string };
 export type Op = "invite" | "set_roles" | "reactivate" | "reset_login" | "rename" | "group_create" | "group_update" | "group_retire";
 export type Change = {
   id: string; op: Op; target_user: string | null; target_key: string; target_label: string;

@@ -1,7 +1,7 @@
 import type { ChangeRow } from "../shared/ChangeTable";
 import { apiFetch } from "../auth/client";
 
-export type Entitlement = { module_code: string; status: string; plan_tier: string; valid_to: string | null };
+type Entitlement = { module_code: string; status: string; plan_tier: string; valid_to: string | null };
 export type Institution = {
   institution_id: string; name: string; legal_name: string; institution_type: string; country: string;
   onboarding_stage: string; approved: boolean; approved_at: string | null; suspended_at: string | null;

@@ -1,7 +1,7 @@
 import type { OfferInput } from "../../api/_lib/offers";
 import { apiFetch } from "../auth/client";
 
-export type Status = "draft" | "approved" | "published" | "withdrawn";
+type Status = "draft" | "approved" | "published" | "withdrawn";
 export type Offer = OfferInput & {
   id: string; status: Status; version: number; created_by: string; created_at: string;
   updated_by: string; updated_at: string; approved_by: string | null; approved_at: string | null;

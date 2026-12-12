@@ -11,9 +11,9 @@ import { randomUUID } from "node:crypto";
 import { requireStaff, AuthError } from "./_lib/access.js";
 import { onlyOn } from "./_lib/site.js";
 import { mediaPut, type Put } from "./_lib/media.js";
+import type { Res } from "./_lib/http.js";
 
 type Req = AsyncIterable<Buffer | string> & { method?: string; headers: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export const MAX_BYTES = 2 * 1024 * 1024;
 const TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {

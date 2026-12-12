@@ -2,9 +2,9 @@ import { apiFetch } from "../auth/client";
 
 export type Kind = "access" | "correction" | "erasure" | "restriction" | "objection" | "automated_decision" | "withdraw_consent";
 export type Channel = "email" | "app" | "letter" | "phone" | "in_person" | "other";
-export type Status = "received" | "in_progress" | "completed" | "refused" | "withdrawn";
+type Status = "received" | "in_progress" | "completed" | "refused" | "withdrawn";
 export type Action = "note" | "verify_identity" | "start" | "take" | "complete" | "refuse" | "withdraw";
-export type Event = { at: string; by: string | null; kind: string; text: string };
+type Event = { at: string; by: string | null; kind: string; text: string };
 export type Request = {
   id: string; ref: string; kind: Kind; requester: string; contact: string; client_id: string | null; channel: Channel;
   summary: string; received_on: string; due_on: string; days_left: number | null; status: Status;

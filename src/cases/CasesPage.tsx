@@ -7,18 +7,18 @@
 import { useEffect, useState } from "react";
 import { load, openCase, act, saveTarget, type Action, type Case, type Category, type Channel, type Kind, type NewCase, type Target, type Upheld, type View } from "./api";
 
-export const KIND: Record<Kind, string> = { complaint: "Complaint", problem: "Problem", question: "Question", feedback: "Feedback" };
-export const CATEGORY: Record<Category, string> = {
+const KIND: Record<Kind, string> = { complaint: "Complaint", problem: "Problem", question: "Question", feedback: "Feedback" };
+const CATEGORY: Record<Category, string> = {
   kyc: "Identity checks", request: "Their request", bids: "Bids", deal: "Deal after acceptance", account: "Account and sign-in",
   app: "The app", fees: "Fees", privacy: "Privacy", conduct: "A bank's or staff conduct", other: "Other",
 };
-export const CHANNEL: Record<Channel, string> = { email: "Email", app: "In the app", phone: "Phone", letter: "Letter", in_person: "In person", social: "Social media", other: "Other" };
-export const UPHELD: Record<Upheld, string> = { upheld: "Upheld", partly: "Partly upheld", not_upheld: "Not upheld" };
+const CHANNEL: Record<Channel, string> = { email: "Email", app: "In the app", phone: "Phone", letter: "Letter", in_person: "In person", social: "Social media", other: "Other" };
+const UPHELD: Record<Upheld, string> = { upheld: "Upheld", partly: "Partly upheld", not_upheld: "Not upheld" };
 
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Indian/Mauritius" });
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const when = (iso: string | null) => (iso ? WHEN.format(new Date(iso)) : "—");
-export const day = (iso: string | null) => (iso ? DAY.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : "—");
+const when = (iso: string | null) => (iso ? WHEN.format(new Date(iso)) : "—");
+const day = (iso: string | null) => (iso ? DAY.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : "—");
 const localNow = (now: string) => new Date(Date.parse(now) + 4 * 3_600_000).toISOString().slice(0, 16);
 const fromLocal = (v: string) => (v ? new Date(`${v}:00+04:00`).toISOString() : "");
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—");
