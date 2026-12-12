@@ -80,7 +80,7 @@ describe("/api/team", () => {
     expect(db.calls.map((c) => c.sql.match(/api\.\w+/)?.[0])).toEqual(["api.iam_change_approve", "api.iam_change_record_result"]);
     expect(db.withAdmin).toHaveBeenCalledOnce();
   });
-  it("rolls the approval back when ficium-auth refuses", async () => {
+  it("rolls the approval back when Keycloak refuses", async () => {
     const db = fakeAdmin({ "api.iam_change_approve": { a: { change: {}, apply: { kind: "reset", email: "op@ficium.net", reset_mfa: true } } } });
     const reset = vi.fn(async () => { throw new StaffLoginError(404, "No Ficium staff login with that email."); }); const r = res();
     await makeHandler(deps(db, { reset }))(post({ action: "approve", id: ID, version: 3 }), r);
@@ -107,7 +107,7 @@ describe("/api/team", () => {
     expect(r.code).toBe(400); expect(String(r.body.error)).toContain(msg);
     expect(db.withAdmin).not.toHaveBeenCalled();
   });
-  it("lists the team joined with ficium-auth, and survives ficium-auth being down", async () => {
+  it("lists the team joined with Keycloak logins, and survives Keycloak being down", async () => {
     const answers = {
       "api.iam_list": { a: [{ id: ID, email: "Ana@ficium.net" }] }, "api.iam_me": { a: { permissions: ["iam.read"] } },
       "api.iam_groups": { a: { groups: [{ code: "read_only" }], permissions: [] } }, "api.iam_change_list": { a: [] },
