@@ -104,17 +104,25 @@ const APP_SERVICES: Service[] = [
     what: "The register of every key and token this site and the borrower app depend on, and when each must be replaced.",
     proves: "None has passed its date, and none is due within 14 days.",
     blind_to: "Keys missing from the register, and whether a recorded date is right: the register is only as good as what is entered." },
-  { key: "deploy_borrower_app", label: "Borrower app deploys", runs_on: "Vercel, from GitHub ficium",
-    what: "Builds and publishes the borrower app and website from main.",
-    proves: "The latest commit on main was built and published to production.",
+  { key: "deploy_borrower_app", label: "Borrower app deploys", runs_on: "Cloudflare Workers, from GitHub ficium",
+    what: "Builds and publishes the borrower app website from main.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_app_admin", label: "This admin site's deploys", runs_on: "Vercel, from GitHub ficium-admin",
+  { key: "deploy_borrower_api", label: "Borrower API deploys", runs_on: "Railway (ficium-api), from GitHub ficium",
+    what: "Builds and publishes the borrower API from main.",
+    proves: "The latest commit on main was built and published to this environment.",
+    blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
+  { key: "deploy_app_admin", label: "This admin site's deploys", runs_on: "Cloudflare Workers, from GitHub ficium-admin",
     what: "Builds and publishes this admin site from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-identity",
+  { key: "deploy_app_admin_api", label: "This admin site's API deploys", runs_on: "Railway (admin-app-api), from GitHub ficium-admin",
+    what: "Builds and publishes this admin site's API from main.",
+    proves: "The latest commit on main was built and published to this environment.",
+    blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
+  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway (Keycloak, ficium-identity), from GitHub ficium-identity",
     what: "Builds and publishes the sign-in service from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
 ];
 
@@ -147,21 +155,25 @@ const PORTAL_SERVICES: Service[] = [
     what: "The register of every key and token this site and the bank portal depend on, and when each must be replaced.",
     proves: "None has passed its date, and none is due within 14 days.",
     blind_to: "Keys missing from the register, and whether a recorded date is right: the register is only as good as what is entered." },
-  { key: "deploy_portal", label: "Bank portal deploys", runs_on: "Vercel, from GitHub ficium-portal",
+  { key: "deploy_portal", label: "Bank portal deploys", runs_on: "Cloudflare Workers, from GitHub ficium-portal",
     what: "Builds and publishes the bank portal website from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_portal_api", label: "Portal API deploys", runs_on: "Railway, from GitHub ficium-portal-api",
+  { key: "deploy_portal_api", label: "Portal API deploys", runs_on: "Railway (ficium-portal-api), from GitHub ficium-portal-api",
     what: "Builds and publishes the portal API from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_portal_admin", label: "This admin site's deploys", runs_on: "Vercel, from GitHub ficium-admin",
+  { key: "deploy_portal_admin", label: "This admin site's deploys", runs_on: "Cloudflare Workers, from GitHub ficium-admin",
     what: "Builds and publishes this admin site from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
-  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway, from GitHub ficium-identity",
+  { key: "deploy_portal_admin_api", label: "This admin site's API deploys", runs_on: "Railway (admin-portal-api), from GitHub ficium-admin",
+    what: "Builds and publishes this admin site's API from main.",
+    proves: "The latest commit on main was built and published to this environment.",
+    blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
+  { key: "deploy_auth", label: "Sign-in service deploys", runs_on: "Railway (Keycloak, ficium-identity), from GitHub ficium-identity",
     what: "Builds and publishes the sign-in service from main.",
-    proves: "The latest commit on main was built and published to production.",
+    proves: "The latest commit on main was built and published to this environment.",
     blind_to: "Why a build failed (the build log says), and whether the published version works (the rows above test that)." },
 ];
 
@@ -196,28 +208,36 @@ async function getJson(url: string, f: typeof fetch, headers: Record<string, str
 }
 
 /**
- * Production deploys, read from the commit statuses Vercel and Railway post on GitHub for the
- * latest commit on main. Fixed here: the browser never names a repository.
+ * Deploys, read from what GitHub records for the latest commit on main. Fixed here: the browser never
+ * names a repository.
+ *  - Websites (Cloudflare Workers) deploy from GitHub Actions: the check run `deploy-<env>`.
+ *  - APIs (Railway) post a commit status `<Railway project> - <service>`. Only this environment's own
+ *    project counts (RAILWAY_PROJECT_NAME), so a UAT deploy is never read as production's.
+ * <env> is DEPLOY_ENV, else Doppler's DOPPLER_ENVIRONMENT, else "uat".
  *
  * GITHUB_STATUS_TOKEN must be a fine-grained token, owner Ficium001, limited to these repositories,
- * with "Commit statuses: read" and nothing else. Vercel tokens are not used: they cannot be made
- * read-only, so a leaked one could change or delete deployments.
+ * read-only: "Commit statuses" and "Checks". Nothing that can deploy or change anything.
  */
 export const GITHUB_OWNER = "Ficium001";
-export type DeployTarget = { repo: string; host: "Vercel" | "Railway"; context: RegExp };
+export type DeployTarget =
+  | { repo: string; host: "Cloudflare"; kind: "check" }
+  | { repo: string; host: "Railway"; kind: "status"; service: string };
 export const DEPLOYS: Record<string, DeployTarget> = {
-  deploy_borrower_app: { repo: "ficium", host: "Vercel", context: /^Vercel$/ },
-  deploy_app_admin: { repo: "ficium-admin", host: "Vercel", context: /^Vercel\s+[–-]\s+ficium-admin$/ },
-  deploy_portal: { repo: "ficium-portal", host: "Vercel", context: /^Vercel$/ },
-  deploy_portal_admin: { repo: "ficium-admin", host: "Vercel", context: /^Vercel\s+[–-]\s+ficium-portal-admin$/ },
-  deploy_portal_api: { repo: "ficium-portal-api", host: "Railway", context: /\s-\s+ficium-portal-api$/ },
-  deploy_auth: { repo: "ficium-identity", host: "Railway", context: /\s-\s+ficium-identity$/ },
+  deploy_borrower_app: { repo: "ficium", host: "Cloudflare", kind: "check" },
+  deploy_borrower_api: { repo: "ficium", host: "Railway", kind: "status", service: "ficium-api" },
+  deploy_app_admin: { repo: "ficium-admin", host: "Cloudflare", kind: "check" },
+  deploy_app_admin_api: { repo: "ficium-admin", host: "Railway", kind: "status", service: "admin-app-api" },
+  deploy_portal: { repo: "ficium-portal", host: "Cloudflare", kind: "check" },
+  deploy_portal_api: { repo: "ficium-portal-api", host: "Railway", kind: "status", service: "ficium-portal-api" },
+  deploy_portal_admin: { repo: "ficium-admin", host: "Cloudflare", kind: "check" },
+  deploy_portal_admin_api: { repo: "ficium-admin", host: "Railway", kind: "status", service: "admin-portal-api" },
+  deploy_auth: { repo: "ficium-identity", host: "Railway", kind: "status", service: "ficium-identity" },
 };
 /** A pending deploy older than this is stuck, not running. */
 export const DEPLOY_STUCK_MS = 30 * 60_000;
-const LOG_HOSTS = /^(vercel\.com|railway\.com|railway\.app)$/;
+const LOG_HOSTS = /^(github\.com|railway\.com|railway\.app)$/;
 
-/** The build log link, only when it points at Vercel or Railway over https. */
+/** The build log link, only when it points at GitHub or Railway over https. */
 export function logLink(url: unknown): string | undefined {
   if (typeof url !== "string") return undefined;
   try {
@@ -228,17 +248,37 @@ export function logLink(url: unknown): string | undefined {
   }
 }
 
+/** deploy-<env>: lowercase letters only, so it can't be steered into another name. */
+export function deployEnv(env: Env): string {
+  const e = (env.DEPLOY_ENV ?? env.DOPPLER_ENVIRONMENT ?? "uat").trim().toLowerCase();
+  return /^[a-z]{2,10}$/.test(e) ? e : "uat";
+}
+
+/** Railway's status context for this environment's project, or any project if the name is unknown. */
+export function statusMatcher(service: string, env: Env): (context: string) => boolean {
+  const project = env.RAILWAY_PROJECT_NAME?.trim();
+  if (project) return (c) => c === `${project} - ${service}`;
+  return (c) => c.endsWith(` - ${service}`);
+}
+
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Indian/Mauritius" });
 const when = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? WHEN.format(new Date(iso)) : "an unknown time");
 
+type DeployState = { sha: string; state: "success" | "skipped" | "pending" | "failure"; started?: unknown; updated?: unknown; link?: string } | null;
+type Outcome = Pick<Result, "status" | "ms" | "detail" | "link">;
+
 /** ms is always null: GitHub's round trip says nothing about the deployed service. */
-export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number = Date.now()): Promise<Pick<Result, "status" | "ms" | "detail" | "link">> {
+export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number = Date.now()): Promise<Outcome> {
   const token = c.env.GITHUB_STATUS_TOKEN?.trim();
   if (!token) {
     return { status: "not_configured", ms: null,
-      detail: "Add GITHUB_STATUS_TOKEN (read-only commit statuses) to this site to see deploys." };
+      detail: "Add GITHUB_STATUS_TOKEN (read-only commit statuses and checks) to this site to see deploys." };
   }
-  const r = await getJson(`https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/status`, c.fetchImpl, {
+  const envName = deployEnv(c.env);
+  const url = t.kind === "check"
+    ? `https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/check-runs?check_name=deploy-${envName}&filter=latest&per_page=5`
+    : `https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/status`;
+  const r = await getJson(url, c.fetchImpl, {
     Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ficium-admin",
   });
   if (!r.ok) {
@@ -249,40 +289,58 @@ export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number =
     }
     if (r.status === 403 || r.status === 429) {
       if (/rate limit/i.test(String(r.body?.message ?? ""))) return { status: "unknown", ms: null, detail: "GitHub's rate limit was reached. Test again in a few minutes." };
-      return { status: "attention", ms: null, detail: `GITHUB_STATUS_TOKEN cannot read ${GITHUB_OWNER}/${t.repo}. Add this repository to the token.` };
+      return { status: "attention", ms: null, detail: `GITHUB_STATUS_TOKEN cannot read ${GITHUB_OWNER}/${t.repo}. Add this repository to the token, with commit statuses and checks.` };
     }
     if (r.status === 404 || r.status === 422) {
       return { status: "attention", ms: null, detail: `GITHUB_STATUS_TOKEN cannot see ${GITHUB_OWNER}/${t.repo} or its main branch. Add this repository to the token.` };
     }
     return { status: "unknown", ms: null, detail: `GitHub answered ${r.status}.` };
   }
-  const sha = typeof r.body?.sha === "string" ? r.body.sha.slice(0, 7) : "unknown";
-  const all = Array.isArray(r.body?.statuses) ? r.body.statuses : [];
-  // Newest first, as GitHub returns them; the first match is the current state for that context.
-  const s = all.find((x: any) => typeof x?.context === "string" && t.context.test(x.context));
-  if (!s) {
+
+  let d: DeployState;
+  if (t.kind === "check") {
+    const run = Array.isArray(r.body?.check_runs) ? r.body.check_runs[0] : undefined;
+    d = run ? {
+      sha: String(run.head_sha ?? "unknown").slice(0, 7),
+      state: run.status !== "completed" ? "pending"
+        : run.conclusion === "success" ? "success"
+        : ["skipped", "cancelled", "neutral"].includes(run.conclusion) ? "skipped" : "failure",
+      started: run.started_at, updated: run.completed_at ?? run.started_at, link: logLink(run.html_url),
+    } : null;
+  } else {
+    const match = statusMatcher(t.service, c.env);
+    const all = Array.isArray(r.body?.statuses) ? r.body.statuses : [];
+    // Newest first, as GitHub returns them; the first match is the current state for that context.
+    const s = all.find((x: any) => typeof x?.context === "string" && match(x.context));
+    const desc = String(s?.description ?? "");
+    d = s ? {
+      sha: typeof r.body?.sha === "string" ? r.body.sha.slice(0, 7) : "unknown",
+      state: s.state === "success" ? (/ignored|skipped|canceled|cancelled/i.test(desc) ? "skipped" : "success")
+        : s.state === "pending" ? "pending" : "failure",
+      started: s.created_at ?? s.updated_at, updated: s.updated_at, link: logLink(s.target_url),
+    } : null;
+  }
+  const what = t.kind === "check" ? `a deploy-${envName} run` : `a Railway deploy status for ${t.service}`;
+  if (!d) {
     return { status: "unknown", ms: null,
-      detail: `The latest commit on main (${sha}) has no ${t.host} deploy status yet. If it stays like this, check that ${t.host} is connected to this repository.` };
+      detail: `The latest commit on main has no ${what} yet. If it stays like this, check that ${t.host === "Railway" ? "Railway is connected to this repository" : "the deploy workflow ran"}.` };
   }
-  const link = logLink(s.target_url);
-  const desc = String(s.description ?? "");
-  if (s.state === "success") {
-    if (/ignored|skipped|canceled|cancelled/i.test(desc)) {
-      return { status: "up", ms: null, link, detail: `The latest commit (${sha}) was not deployed; production runs an earlier successful deploy.` };
-    }
-    return { status: "up", ms: null, link, detail: `Commit ${sha} is live, deployed ${when(s.updated_at)}.` };
+  const log = t.kind === "check" ? "the GitHub Actions log" : "the Railway build log";
+  if (d.state === "success") return { status: "up", ms: null, link: d.link, detail: `Commit ${d.sha} is live, deployed ${when(d.updated)}.` };
+  if (d.state === "skipped") {
+    return { status: "up", ms: null, link: d.link, detail: `The latest commit (${d.sha}) was not deployed; this environment runs an earlier successful deploy.` };
   }
-  if (s.state === "pending") {
-    const age = at - Date.parse(String(s.created_at ?? s.updated_at ?? ""));
+  if (d.state === "pending") {
+    const age = at - Date.parse(String(d.started ?? ""));
     if (Number.isFinite(age) && age > DEPLOY_STUCK_MS) {
-      return { status: "attention", ms: null, link,
-        detail: `The deploy of commit ${sha} has been running for ${Math.floor(age / 60_000)} minutes. Production runs the previous deploy until it finishes.` };
+      return { status: "attention", ms: null, link: d.link,
+        detail: `The deploy of commit ${d.sha} has been running for ${Math.floor(age / 60_000)} minutes. The previous deploy keeps serving until it finishes.` };
     }
-    return { status: "up", ms: null, link, detail: `Deploying commit ${sha} now. Production runs the previous deploy until it finishes.` };
+    return { status: "up", ms: null, link: d.link, detail: `Deploying commit ${d.sha} now. The previous deploy keeps serving until it finishes.` };
   }
-  // failure or error: the platform keeps serving the last successful deploy.
-  return { status: "down", ms: null, link,
-    detail: `The deploy of commit ${sha} failed (${when(s.updated_at)}). Production still runs the last successful deploy, so nothing merged since is live. The reason is in the ${t.host} build log.` };
+  // failed: the platform keeps serving the last successful deploy.
+  return { status: "down", ms: null, link: d.link,
+    detail: `The deploy of commit ${d.sha} failed (${when(d.updated)}). The last successful deploy keeps serving, so nothing merged since is live. The reason is in ${log}.` };
 }
 
 export type ProbeContext = {
@@ -303,8 +361,7 @@ export type ProbeContext = {
 /** One probe per service key. Read-only by construction: there is no entry here that writes. */
 export const PROBES: Record<string, (c: ProbeContext) => Promise<Pick<Result, "status" | "ms" | "detail" | "link">>> = {
   admin_api: async (c) => {
-    const where = c.env.VERCEL_ENV ? `${c.env.VERCEL_ENV} deployment` : "this deployment";
-    return { status: "up", ms: null, detail: `Answering now, from the ${where}.` };
+    return { status: "up", ms: null, detail: `Answering now, from the ${deployEnv(c.env).toUpperCase()} deployment.` };
   },
 
   admin_db: async (c) => {

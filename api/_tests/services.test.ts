@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { makeHandler, runProbe, resetProbeWindow, servicesFor, originOf, PROBES, MIN_INTERVAL_MS, DEPLOYS, deployProbe, logLink, type Deps, type ProbeContext } from "../_lib/services.js";
+import { makeHandler, runProbe, resetProbeWindow, servicesFor, originOf, PROBES, MIN_INTERVAL_MS, DEPLOYS, deployProbe, deployEnv, statusMatcher, logLink, type Deps, type ProbeContext } from "../_lib/services.js";
 import { route } from "../audit.js";
 import { PortalApiError } from "../_lib/portal-api.js";
 import { AuthError } from "../_lib/access.js";
@@ -11,12 +11,19 @@ const ENV = {
   KC_STAFF_ISSUER: "https://auth.example/realms/ficium-staff",
   APP_ADMIN_SYNC_URL: "https://app.example/api/internal?op=admin-sync",
   PORTAL_API_URL: "https://portal.example",
-  VERCEL_ENV: "production",
+  DOPPLER_ENVIRONMENT: "uat",
+  RAILWAY_PROJECT_NAME: "ficium-uat",
   GITHUB_STATUS_TOKEN: "status-token",
 };
 const STATUS_URL = (repo: string) => `https://api.github.com/repos/Ficium001/${repo}/commits/main/status`;
-const deployed = (context: string) => () => json(200, { sha: "4ee1264abcdef", state: "success", statuses: [
-  { context, state: "success", description: "Deployment has completed", target_url: "https://vercel.com/ficium-s-projects/x/abc", updated_at: "2026-11-19T10:00:00Z" }] });
+const CHECK_URL = (repo: string, env = "uat") =>
+  `https://api.github.com/repos/Ficium001/${repo}/commits/main/check-runs?check_name=deploy-${env}&filter=latest&per_page=5`;
+const status = (context: string, state = "success", extra: object = {}) =>
+  ({ context, state, description: "Deployment has completed", target_url: "https://railway.com/project/p/service/s", updated_at: "2026-11-19T10:00:00Z", ...extra });
+const statuses = (...list: object[]) => () => json(200, { sha: "4ee1264abcdef", statuses: list });
+const run = (over: object = {}) => ({ name: "deploy-uat", head_sha: "4ee1264abcdef", status: "completed", conclusion: "success",
+  started_at: "2026-11-19T09:58:00Z", completed_at: "2026-11-19T10:00:00Z", html_url: "https://github.com/Ficium001/x/actions/runs/1/job/2", ...over });
+const checked = (...runs: object[]) => () => json(200, { total_count: runs.length, check_runs: runs });
 
 /** A fetch that answers by URL, and records every URL asked for. */
 function net(routes: Record<string, () => Response | Promise<Response>>) {
@@ -35,13 +42,13 @@ const HEALTHY = {
   "https://auth.example/realms/ficium-staff/protocol/openid-connect/certs": () => json(200, { keys: [{ kid: "a" }, { kid: "b" }] }),
   "https://app.example/api/keepalive": () => json(200, { ok: true, data: { ok: true, ms: 40 } }),
   "https://portal.example/health": () => json(200, { status: "ok", service: "ficium-portal-api", version: "1.4.0" }),
-  [STATUS_URL("ficium")]: deployed("Vercel"),
-  [STATUS_URL("ficium-portal")]: deployed("Vercel"),
-  [STATUS_URL("ficium-admin")]: () => json(200, { sha: "4ee1264abcdef", statuses: [
-    { context: "Vercel – ficium-portal-admin", state: "success", description: "Deployment has completed", updated_at: "2026-11-19T10:00:00Z" },
-    { context: "Vercel – ficium-admin", state: "success", description: "Deployment has completed", updated_at: "2026-11-19T10:00:00Z" }] }),
-  [STATUS_URL("ficium-portal-api")]: deployed("cheerful-fascination - ficium-portal-api"),
-  [STATUS_URL("ficium-identity")]: deployed("cheerful-fascination - ficium-identity"),
+  [CHECK_URL("ficium")]: checked(run()),
+  [STATUS_URL("ficium")]: statuses(status("ficium-uat - ficium-api")),
+  [CHECK_URL("ficium-portal")]: checked(run()),
+  [CHECK_URL("ficium-admin")]: checked(run()),
+  [STATUS_URL("ficium-admin")]: statuses(status("ficium-uat - admin-portal-api"), status("ficium-uat - admin-app-api")),
+  [STATUS_URL("ficium-portal-api")]: statuses(status("ficium-uat - ficium-portal-api")),
+  [STATUS_URL("ficium-identity")]: statuses(status("ficium-uat - ficium-identity")),
 };
 const CRED_OK = { today: "2026-11-19", expired: [], due_soon: [], no_date: 0, tracked: 12 };
 
@@ -71,9 +78,9 @@ describe("service registry", () => {
   it("lists each site's own services, and every one has a probe", () => {
     const app = servicesFor("app").map((s) => s.key), portal = servicesFor("portal").map((s) => s.key);
     expect(app).toEqual(["admin_api", "admin_db", "admin_schema", "identity", "borrower_app", "app_channel", "delivery",
-      "credentials", "deploy_borrower_app", "deploy_app_admin", "deploy_auth"]);
+      "credentials", "deploy_borrower_app", "deploy_borrower_api", "deploy_app_admin", "deploy_app_admin_api", "deploy_auth"]);
     expect(portal).toEqual(["admin_api", "admin_db", "admin_schema", "identity", "portal_api", "portal_channel",
-      "credentials", "deploy_portal", "deploy_portal_api", "deploy_portal_admin", "deploy_auth"]);
+      "credentials", "deploy_portal", "deploy_portal_api", "deploy_portal_admin", "deploy_portal_admin_api", "deploy_auth"]);
     for (const k of [...app, ...portal]) expect(PROBES[k]).toBeTypeOf("function");
     for (const s of [...servicesFor("app"), ...servicesFor("portal")]) {
       expect(s.proves.length).toBeGreaterThan(10);
@@ -101,43 +108,49 @@ describe("probes", () => {
     expect([...new Set(urls)].sort()).toEqual(Object.keys(HEALTHY).sort());
   });
 
-  it("deploys: read only GitHub commit statuses, with the token, for a fixed repository", async () => {
+  it("deploys: a website reads only its deploy-<env> check run, with the token, for a fixed repository", async () => {
     const seen: { url: string; auth: string | null }[] = [];
     const f = vi.fn(async (u: string | URL, init?: RequestInit) => {
       seen.push({ url: String(u), auth: new Headers(init?.headers).get("Authorization") });
-      return HEALTHY[STATUS_URL("ficium") as keyof typeof HEALTHY]!();
+      return checked(run())();
     }) as unknown as typeof fetch;
     const r = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({ fetchImpl: f }).c);
-    expect(seen).toEqual([{ url: STATUS_URL("ficium"), auth: "Bearer status-token" }]);
-    expect([r.status, r.detail, r.link]).toEqual(["up", expect.stringMatching(/Commit 4ee1264 is live/), "https://vercel.com/ficium-s-projects/x/abc"]);
+    expect(seen).toEqual([{ url: CHECK_URL("ficium"), auth: "Bearer status-token" }]);
+    expect([r.status, r.detail, r.link]).toEqual(["up", expect.stringMatching(/Commit 4ee1264 is live/), "https://github.com/Ficium001/x/actions/runs/1/job/2"]);
+    const prd = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({ env: { ...ENV, DOPPLER_ENVIRONMENT: "prd" } }, { [CHECK_URL("ficium", "prd")]: checked(run({ name: "deploy-prd" })) }).c);
+    expect(prd.status).toBe("up");
   });
 
-  it("deploys: a failed build is broken and says production still runs the last good one", async () => {
-    const r = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({}, { [STATUS_URL("ficium")]: () => json(200, { sha: "30669a5ffff", statuses: [
-      { context: "Vercel", state: "failure", description: "Deployment has failed", target_url: "https://vercel.com/ficium-s-projects/ficium/3hpa", updated_at: "2026-11-19T06:00:00Z" }] }) }).c);
+  it("deploys: a failed website run is broken and points at the Actions log", async () => {
+    const r = await deployProbe(DEPLOYS.deploy_portal!, ctx({}, { [CHECK_URL("ficium-portal")]: checked(run({ head_sha: "30669a5ffff", conclusion: "failure" })) }).c);
     expect(r.status).toBe("down");
-    expect(r.detail).toMatch(/commit 30669a5 failed .*last successful deploy.*Vercel build log/);
+    expect(r.detail).toMatch(/commit 30669a5 failed .*last successful deploy.*GitHub Actions log/);
+    const skipped = await deployProbe(DEPLOYS.deploy_portal!, ctx({}, { [CHECK_URL("ficium-portal")]: checked(run({ conclusion: "skipped" })) }).c);
+    expect([skipped.status, skipped.detail]).toEqual(["up", expect.stringMatching(/was not deployed/)]);
   });
 
-  it("deploys: matches each admin project by its own context, never the other site's", async () => {
-    const twoProjects = { [STATUS_URL("ficium-admin")]: () => json(200, { sha: "aaaaaaa1", statuses: [
-      { context: "Vercel – ficium-portal-admin", state: "failure", updated_at: "2026-11-19T06:00:00Z" },
-      { context: "Vercel – ficium-admin", state: "success", updated_at: "2026-11-19T06:00:00Z" }] }) };
-    expect((await deployProbe(DEPLOYS.deploy_app_admin!, ctx({}, twoProjects).c)).status).toBe("up");
-    expect((await deployProbe(DEPLOYS.deploy_portal_admin!, ctx({}, twoProjects).c)).status).toBe("down");
+  it("deploys: an API reads only its own Railway project's status, never another environment's", async () => {
+    const both = { [STATUS_URL("ficium")]: statuses(status("ficium-prd - ficium-api", "failure"), status("ficium-uat - ficium-api")) };
+    expect((await deployProbe(DEPLOYS.deploy_borrower_api!, ctx({}, both).c)).status).toBe("up");
+    expect((await deployProbe(DEPLOYS.deploy_borrower_api!, ctx({ env: { ...ENV, RAILWAY_PROJECT_NAME: "ficium-prd" } }, both).c)).status).toBe("down");
+    const twoApis = { [STATUS_URL("ficium-admin")]: statuses(status("ficium-uat - admin-portal-api", "failure"), status("ficium-uat - admin-app-api")) };
+    expect((await deployProbe(DEPLOYS.deploy_app_admin_api!, ctx({}, twoApis).c)).status).toBe("up");
+    const portal = await deployProbe(DEPLOYS.deploy_portal_admin_api!, ctx({}, twoApis).c);
+    expect([portal.status, portal.detail]).toEqual(["down", expect.stringMatching(/Railway build log/)]);
   });
 
   it("deploys: a stuck build needs attention, a running one does not", async () => {
-    const pending = (created: string) => ({ [STATUS_URL("ficium-identity")]: () => json(200, { sha: "fb7e2e8000", statuses: [
-      { context: "cheerful-fascination - ficium-identity", state: "pending", created_at: created }] }) });
+    const pending = (created: string) => ({ [STATUS_URL("ficium-identity")]: statuses(status("ficium-uat - ficium-identity", "pending", { created_at: created })) });
     const now = Date.parse("2026-11-19T10:00:00Z");
     expect((await deployProbe(DEPLOYS.deploy_auth!, ctx({}, pending("2026-11-19T09:55:00Z")).c, now)).status).toBe("up");
     const stuck = await deployProbe(DEPLOYS.deploy_auth!, ctx({}, pending("2026-11-19T09:00:00Z")).c, now);
     expect([stuck.status, stuck.detail]).toEqual(["attention", expect.stringMatching(/running for 60 minutes/)]);
+    const running = await deployProbe(DEPLOYS.deploy_app_admin!, ctx({}, { [CHECK_URL("ficium-admin")]: checked(run({ status: "in_progress", conclusion: null, started_at: "2026-11-19T08:00:00Z" })) }).c, now);
+    expect(running.status).toBe("attention");
   });
 
   it("deploys: an expired or too-narrow token is named as the token's problem, not a broken deploy", async () => {
-    const answer = (status: number, body: unknown = {}) => ({ [STATUS_URL("ficium")]: () => json(status, body) });
+    const answer = (status: number, body: unknown = {}) => ({ [CHECK_URL("ficium")]: () => json(status, body) });
     const expired = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({}, answer(401)).c);
     expect([expired.status, expired.detail]).toEqual(["attention", expect.stringMatching(/expired or was revoked/)]);
     const narrow = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({}, answer(404)).c);
@@ -149,12 +162,18 @@ describe("probes", () => {
     expect(urls).toEqual([]);
   });
 
-  it("deploys: no status yet is unknown; a link only ever points at Vercel or Railway", async () => {
-    const none = await deployProbe(DEPLOYS.deploy_portal!, ctx({}, { [STATUS_URL("ficium-portal")]: () => json(200, { sha: "834b26b0", statuses: [] }) }).c);
+  it("deploys: nothing yet is unknown; the env name can't be steered; a link only ever points at GitHub or Railway", async () => {
+    const none = await deployProbe(DEPLOYS.deploy_portal!, ctx({}, { [CHECK_URL("ficium-portal")]: checked() }).c);
     expect(none.status).toBe("unknown");
-    expect(logLink("https://vercel.com/a/b")).toBe("https://vercel.com/a/b");
+    const noStatus = await deployProbe(DEPLOYS.deploy_portal_api!, ctx({}, { [STATUS_URL("ficium-portal-api")]: statuses() }).c);
+    expect([noStatus.status, noStatus.detail]).toEqual(["unknown", expect.stringMatching(/Railway is connected/)]);
+    expect(deployEnv({ DEPLOY_ENV: "x&check_name=other" })).toBe("uat");
+    expect(deployEnv({ DOPPLER_ENVIRONMENT: "PRD" })).toBe("prd");
+    expect(statusMatcher("ficium-api", {})("anything - ficium-api")).toBe(true);
+    expect(statusMatcher("ficium-api", { RAILWAY_PROJECT_NAME: "ficium-uat" })("ficium-prd - ficium-api")).toBe(false);
+    expect(logLink("https://github.com/Ficium001/x/actions/runs/1")).toBe("https://github.com/Ficium001/x/actions/runs/1");
     expect(logLink("https://railway.com/project/x")).toBe("https://railway.com/project/x");
-    for (const bad of ["https://evil.example/vercel.com", "http://vercel.com/x", "https://vercel.com.evil.example/", "https://u:p@vercel.com/", "javascript:alert(1)", 7]) {
+    for (const bad of ["https://evil.example/github.com", "http://github.com/x", "https://github.com.evil.example/", "https://u:p@github.com/", "https://vercel.com/x", "javascript:alert(1)", 7]) {
       expect(logLink(bad)).toBeUndefined();
     }
   });
@@ -322,7 +341,7 @@ describe("service health endpoint", () => {
     expect(db.calls[0]!.sql).toContain("api.traffic_view");
     expect(db.sessions[0]!.staff).toEqual(KJ);
     expect(r.body.results.map((x: any) => x.key)).toEqual(["admin_api", "admin_db", "admin_schema", "identity", "portal_api", "portal_channel",
-      "credentials", "deploy_portal", "deploy_portal_api", "deploy_portal_admin", "deploy_auth"]);
+      "credentials", "deploy_portal", "deploy_portal_api", "deploy_portal_admin", "deploy_portal_admin_api", "deploy_auth"]);
     expect(r.body.results.every((x: any) => x.status === "up")).toBe(true);
     expect(r.headers["Cache-Control"]).toBe("no-store");
   });
