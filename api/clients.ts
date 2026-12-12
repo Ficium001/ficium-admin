@@ -24,9 +24,8 @@ import { isUuid } from "./_lib/offers.js";
 import { onlyOn } from "./_lib/site.js";
 import { makeHandler as makeDpHandler, live as liveDp } from "./_lib/data-protection.js";
 import { makeHandler as makeCasesHandler, live as liveCases } from "./_lib/support-cases.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; query?: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

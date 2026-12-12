@@ -12,7 +12,7 @@ import { load, test, type Loaded, type Result, type Service, type Status } from 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const millis = (n: number | null) => (n == null ? "—" : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
 
-export const STATUS: Record<Status, { text: string; pill: "" | "ok" | "warn" | "danger" }> = {
+const STATUS: Record<Status, { text: string; pill: "" | "ok" | "warn" | "danger" }> = {
   up: { text: "Running", pill: "ok" },
   slow: { text: "Slow", pill: "warn" },
   attention: { text: "Needs attention", pill: "warn" },
@@ -58,7 +58,7 @@ export default function ServicesPage() {
 }
 
 /** Deploy rows (latest production build per project) are shown apart from the live tests. */
-export const isDeploy = (key: string) => key.startsWith("deploy_");
+const isDeploy = (key: string) => key.startsWith("deploy_");
 /** Only ever a link the server allowed (Vercel or Railway, https); checked again here. */
 const safeLink = (u: string | undefined) => (u && /^https:\/\/(vercel\.com|railway\.com|railway\.app)\//.test(u) ? u : undefined);
 

@@ -20,9 +20,8 @@ import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from
 import { appReleases, type AppReleases, type AppUsage } from "./app-releases.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";
+import type { Req, Res } from "./http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

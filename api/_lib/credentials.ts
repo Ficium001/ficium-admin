@@ -17,9 +17,8 @@
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
 import { MIN_REASON } from "./checks.js";
+import type { Req, Res } from "./http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

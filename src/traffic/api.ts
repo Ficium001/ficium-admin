@@ -1,6 +1,6 @@
 import { apiFetch } from "../auth/client";
 
-export type State = "enabled" | "paused";
+type State = "enabled" | "paused";
 export type Stats = {
   key: string; total: number; ok: number; client_errors: number; server_errors: number; network_errors: number; blocked: number;
   p50_ms: number | null; p95_ms: number | null; last_ok_at: string | null; last_error_at: string | null; last_error: string | null;

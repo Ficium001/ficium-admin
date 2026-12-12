@@ -13,18 +13,14 @@
  * append-only timeline and the audit record are all enforced in the admin database
  * (app_admin 0014). Request bodies hold personal data and are never logged.
  */
-import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
-import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { requireStaffIdentity } from "./access.js";
+import { withAdmin, type Q } from "./admin-db.js";
+import { makeRegisterHandler, type RegisterDeps } from "./http.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
-export type Deps = {
-  requireStaff: (h: Req["headers"]) => Promise<Staff>;
-  withAdmin: <T>(s: Staff, m: Meta, fn: (q: Q) => Promise<T>) => Promise<T>;
-};
+export type Deps = RegisterDeps;
 export const live = (): Deps => ({ requireStaff: (h) => requireStaffIdentity(h), withAdmin });
 
 export const KINDS = ["access", "correction", "erasure", "restriction", "objection", "automated_decision", "withdraw_consent"] as const;
@@ -77,37 +73,10 @@ export function parse(b: Record<string, unknown>): { sql: string; params: unknow
   return "Unknown action";
 }
 
-export function makeHandler(deps: Deps) {
-  return async function handler(req: Req, res: Res) {
-    res.setHeader("Cache-Control", "no-store");
-    let staff: Staff;
-    try {
-      staff = await deps.requireStaff(req.headers);
-    } catch (e) {
-      const status = e instanceof AuthError ? e.status : 401;
-      return res.status(status).json({ error: e instanceof Error ? e.message : "Not signed in", code: e instanceof AuthError ? e.code : undefined });
-    }
-    const meta = requestMeta(req.headers);
-    try {
-      if (req.method === "GET") return res.status(200).json(await deps.withAdmin(staff, meta, view));
-      if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return res.status(405).json({ error: "Method not allowed" }); }
-      let b: Record<string, unknown>;
-      try {
-        b = ((typeof req.body === "string" ? JSON.parse(req.body) : req.body) ?? {}) as Record<string, unknown>;
-      } catch {
-        return res.status(400).json({ error: "Body must be JSON" });
-      }
-      const call = parse(b);
-      if (typeof call === "string") return res.status(400).json({ error: call });
-      const v = await deps.withAdmin(staff, meta, async (q) => { await q(call.sql, call.params); return view(q); });
-      return res.status(200).json(v);
-    } catch (e: any) {
-      const m = dbError(e);
-      if (m) return res.status(m.status).json({ error: m.error });
-      if (e?.code === "42883") return res.status(503).json({ error: "Data protection is not set up on this database yet: its database change has not been applied" });
-      // Code and message only: request bodies hold personal data.
-      console.error("data protection error", e?.code, e?.message);
-      return res.status(500).json({ error: "Data protection requests could not be loaded" });
-    }
-  };
-}
+export const makeHandler = makeRegisterHandler({
+  name: "data protection",
+  notReady: "Data protection is not set up on this database yet: its database change has not been applied",
+  failed: "Data protection requests could not be loaded",
+  view,
+  parse,
+});

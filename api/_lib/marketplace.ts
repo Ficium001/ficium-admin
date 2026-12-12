@@ -17,9 +17,8 @@ import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
 import { appEndpoint } from "./app-endpoint.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
 import { sign } from "./portal-api.js";
+import type { Req, Res } from "./http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; query?: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 type Env = Record<string, string | undefined>;
 
 export const DAYS = [7, 30, 90, 365] as const;

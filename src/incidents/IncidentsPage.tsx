@@ -7,19 +7,19 @@
 import { useEffect, useState } from "react";
 import { load, openIncident, act, type Action, type ActInput, type Incident, type Kind, type NewIncident, type View } from "./api";
 
-export const KIND: Record<Kind, string> = {
+const KIND: Record<Kind, string> = {
   outage: "Outage", degraded: "Slow or partly broken", security: "Security event", data: "Data lost, exposed or wrong",
   third_party: "Supplier failure", change: "Failed change or deploy", other: "Other",
 };
-export const SEVERITY: Record<number, { text: string; help: string; pill: "" | "warn" | "danger" }> = {
+const SEVERITY: Record<number, { text: string; help: string; pill: "" | "warn" | "danger" }> = {
   1: { text: "Severity 1", help: "Service down, or personal data exposed", pill: "danger" },
   2: { text: "Severity 2", help: "A major feature broken for many people", pill: "warn" },
   3: { text: "Severity 3", help: "Minor, or a few people affected", pill: "" },
 };
-export const STATUS: Record<Incident["status"], string> = { investigating: "Investigating", mitigated: "Harm stopped", resolved: "Resolved", closed: "Closed" };
+const STATUS: Record<Incident["status"], string> = { investigating: "Investigating", mitigated: "Harm stopped", resolved: "Resolved", closed: "Closed" };
 
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Indian/Mauritius" });
-export const when = (iso: string | null) => (iso ? WHEN.format(new Date(iso)) : "—");
+const when = (iso: string | null) => (iso ? WHEN.format(new Date(iso)) : "—");
 /** For <input type="datetime-local">: Mauritius local time, which is what staff type. */
 const localNow = (now: string) => new Date(Date.parse(now) + 4 * 3_600_000).toISOString().slice(0, 16);
 const fromLocal = (v: string) => (v ? new Date(`${v}:00+04:00`).toISOString() : "");

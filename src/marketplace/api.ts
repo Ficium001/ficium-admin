@@ -3,7 +3,7 @@ import { apiFetch } from "../auth/client";
 export type Days = 7 | 30 | 90 | 365;
 export type Spread = { median: number | null; p90: number | null };
 export type Week = { week: string; posted: number; with_bid: number; accepted: number };
-export type ProductRow = { product: string; posted: number; with_bid: number; accepted: number; requested_amount: number };
+type ProductRow = { product: string; posted: number; with_bid: number; accepted: number; requested_amount: number };
 export type Marketplace = {
   generated_at: string; days: number;
   funnel: { posted: number; relisted: number; with_bid: number; accepted: number; bank_declined: number;

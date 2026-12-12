@@ -11,18 +11,14 @@
  * compliance-only decisions and the audit record are enforced in the admin database
  * (app_admin 0015 / portal_admin 0013). Request bodies are never logged.
  */
-import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
-import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { requireStaffIdentity } from "./access.js";
+import { withAdmin, type Q } from "./admin-db.js";
+import { makeRegisterHandler, type RegisterDeps } from "./http.js";
 import { isUuid } from "./offers.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 type Run = (sql: string) => Promise<{ rows: any[] }>;
 
-export type Deps = {
-  requireStaff: (h: Req["headers"]) => Promise<Staff>;
-  withAdmin: <T>(s: Staff, m: Meta, fn: (q: Q) => Promise<T>) => Promise<T>;
-};
+export type Deps = RegisterDeps;
 export const live = (): Deps => ({ requireStaff: (h) => requireStaffIdentity(h), withAdmin });
 
 export const KINDS = ["outage", "degraded", "security", "data", "third_party", "change", "other"] as const;
@@ -71,38 +67,13 @@ export function parse(b: Record<string, unknown>): { sql: string; params: unknow
   return "Unknown action";
 }
 
-export function makeHandler(deps: Deps) {
-  return async function handler(req: Req, res: Res) {
-    res.setHeader("Cache-Control", "no-store");
-    let staff: Staff;
-    try {
-      staff = await deps.requireStaff(req.headers);
-    } catch (e) {
-      const status = e instanceof AuthError ? e.status : 401;
-      return res.status(status).json({ error: e instanceof Error ? e.message : "Not signed in", code: e instanceof AuthError ? e.code : undefined });
-    }
-    const meta = requestMeta(req.headers);
-    try {
-      if (req.method === "GET") return res.status(200).json(await deps.withAdmin(staff, meta, view));
-      if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return res.status(405).json({ error: "Method not allowed" }); }
-      let b: Record<string, unknown>;
-      try {
-        b = ((typeof req.body === "string" ? JSON.parse(req.body) : req.body) ?? {}) as Record<string, unknown>;
-      } catch {
-        return res.status(400).json({ error: "Body must be JSON" });
-      }
-      const call = parse(b);
-      if (typeof call === "string") return res.status(400).json({ error: call });
-      return res.status(200).json(await deps.withAdmin(staff, meta, async (q) => { await q(call.sql, call.params); return view(q); }));
-    } catch (e: any) {
-      const m = dbError(e);
-      if (m) return res.status(m.status).json({ error: m.error });
-      if (e?.code === "42883") return res.status(503).json({ error: "Incidents are not set up on this database yet: its database change has not been applied" });
-      console.error("incidents error", e?.code, e?.message);
-      return res.status(500).json({ error: "Incidents could not be loaded" });
-    }
-  };
-}
+export const makeHandler = makeRegisterHandler({
+  name: "incidents",
+  notReady: "Incidents are not set up on this database yet: its database change has not been applied",
+  failed: "Incidents could not be loaded",
+  view,
+  parse,
+});
 
 /* ---------- alerts for the Audit health banner and the hourly dispatcher ---------- */
 

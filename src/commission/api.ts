@@ -9,8 +9,8 @@ export type Rule = ModelLike & {
   clawback_mode: "none" | "full" | "pro_rata"; effective_from: string; ended_on: string | null;
   reason: string; created_at: string; in_force: boolean;
 };
-export type Bank = { institution_id: string; name: string };
-export type Product = { product_code: string; name: string };
+type Bank = { institution_id: string; name: string };
+type Product = { product_code: string; name: string };
 export type ChangeRequest = {
   id: string; op: "commission.set" | "commission.end"; target_key: string; target_label: string;
   args: Record<string, unknown>; reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
@@ -30,14 +30,14 @@ const post = <T>(action: string, b: Record<string, unknown>) => call<T>({ method
 
 export const load = () => call<View>();
 
-export type StatementLine = {
+type StatementLine = {
   commission_id: string; pipeline_id: string; request_id: string | null; booked_on: string;
   product_code: string | null; product_name: string | null; deal_amount: string; commission_rate: string | null;
   commission_amt: string; currency: string; status: "pending" | "invoiced" | "paid" | "waived";
   basis?: Basis | null; fee_base?: string | null; calc?: Calc | null; clawback_until?: string | null;
   invoice_ref: string | null; invoiced_at: string | null; paid_at: string | null;
 };
-export type Adjustment = {
+type Adjustment = {
   adjustment_id: string; commission_id: string; pipeline_id: string; kind: "clawback"; amount: string;
   currency: string; effective_on: string; reason: string; product_code: string | null; product_name: string | null;
   calc: { fee?: number; share?: number; months_run?: number; window_months?: number; mode?: string } | null;
@@ -93,7 +93,7 @@ export const approve = (r: ChangeRequest, note: string) => post("approve", { id:
 export const reject = (r: ChangeRequest, note: string) => post("reject", { id: r.id, version: r.version, note });
 export const withdraw = (r: ChangeRequest) => post("withdraw", { id: r.id, version: r.version });
 
-export { pct };
+;
 
 /** "Fee MUR 250: 1% of MUR 7,000 = MUR 70, raised to the minimum MUR 250." */
 export function working(c: Calc): string {

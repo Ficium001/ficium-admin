@@ -19,6 +19,7 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import type { Res } from "./_lib/http.js";
 import {
   StaffLoginError, type ProvisionResult, type ResetResult, type StaffAccount,
 } from "./_lib/staff-login.js";
@@ -29,7 +30,6 @@ import {
 
 type H = Record<string, string | string[] | undefined>;
 type Req = { method?: string; headers: H; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: H) => Promise<Staff>;

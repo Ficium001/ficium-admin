@@ -26,9 +26,8 @@ import { readDrift, driftAlerts, hasDrift, dbFor } from "./_lib/schema-drift.js"
 import { readCredentialAlerts, credentialLines } from "./_lib/credential-alerts.js";
 import { makeHandler as makeCredentialsHandler, live as liveCredentials } from "./_lib/credentials.js";
 import { makeHandler as makeIncidentsHandler, live as liveIncidents, readIncidentAlerts, incidentLines } from "./_lib/incidents.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; query?: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

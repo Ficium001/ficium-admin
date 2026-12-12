@@ -15,9 +15,8 @@ import { appKyc, AppKycError, type AppKyc } from "./_lib/app-kyc.js";
 import { MIN_REASON } from "./_lib/checks.js";
 import { isUuid } from "./_lib/offers.js";
 import { onlyOn } from "./_lib/site.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; query?: Record<string, string | string[] | undefined>; body?: unknown };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

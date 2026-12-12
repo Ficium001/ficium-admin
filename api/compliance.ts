@@ -32,9 +32,8 @@ import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
+import type { Req, Res } from "./_lib/http.js";
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown; query?: Record<string, string | string[] | undefined> };
-type Res = { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void };
 
 export type Deps = {
   requireStaff: (h: Req["headers"]) => Promise<Staff>;

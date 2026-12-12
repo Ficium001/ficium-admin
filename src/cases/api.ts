@@ -5,7 +5,7 @@ export type Category = "kyc" | "request" | "bids" | "deal" | "account" | "app" |
 export type Channel = "email" | "app" | "phone" | "letter" | "in_person" | "social" | "other";
 export type Upheld = "upheld" | "partly" | "not_upheld";
 export type Action = "note" | "acknowledge" | "take" | "resolve" | "withdraw" | "reopen" | "referred";
-export type Event = { at: string; by: string | null; kind: string; text: string };
+type Event = { at: string; by: string | null; kind: string; text: string };
 export type Case = {
   id: string; ref: string; kind: Kind; category: Category; subject: string; detail: string; requester: string; contact: string;
   client_id: string | null; channel: Channel; received_at: string; ack_due_at: string; resolve_due_on: string; days_left: number | null;
@@ -15,7 +15,7 @@ export type Case = {
   reopened: number; version: number; events: Event[];
 };
 export type Target = { kind: Kind; ack_hours: number; resolve_days: number; version: number; updated_by: string | null; updated_at: string };
-export type Register = { received: number; resolved: number; on_time: number; upheld: number; partly: number; not_upheld: number; referred: number;
+type Register = { received: number; resolved: number; on_time: number; upheld: number; partly: number; not_upheld: number; referred: number;
   by_category: Partial<Record<Category, number>> };
 export type View = { actor: string; now: string; today: string; can_manage: boolean; can_resolve_complaint: boolean;
   open: Case[]; closed: Case[]; targets: Target[]; complaints_12m: Register };
