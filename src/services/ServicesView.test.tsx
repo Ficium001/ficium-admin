@@ -44,16 +44,16 @@ describe("Services page", () => {
     expect(text({ ...base, results: [] })).toMatch(/Sign-in service .* Unknown — —/);
   });
 
-  it("shows deploys in their own table, with a build log link only to Vercel or Railway", () => {
+  it("shows deploys in their own table, with a build log link only to GitHub or Railway", () => {
     const state: Loaded = { ...base,
       services: [...base.services, svc("deploy_borrower_app", "Borrower app deploys"), svc("deploy_auth", "Sign-in service deploys")],
       results: [...base.results,
-        { ...res("deploy_borrower_app", "down", "The deploy of commit 30669a5 failed."), link: "https://vercel.com/ficium-s-projects/ficium/3hpa" },
+        { ...res("deploy_borrower_app", "down", "The deploy of commit 30669a5 failed."), link: "https://github.com/Ficium001/ficium/actions/runs/3" },
         { ...res("deploy_auth", "attention", "Token expired."), link: "https://evil.example/railway.com/x" }] };
     const html = renderToStaticMarkup(<ServicesView state={state} busy={null} error="" onTest={noop} onTestAll={noop} />);
     expect(html.match(/<table/g)).toHaveLength(2);
     expect(html).toContain("Latest deploys");
-    expect(html).toContain('href="https://vercel.com/ficium-s-projects/ficium/3hpa"');
+    expect(html).toContain('href="https://github.com/Ficium001/ficium/actions/runs/3"');
     expect(html).not.toContain("evil.example");
     expect(html).toContain('href="#incidents/new/deploy_borrower_app"');
     expect(html).not.toContain('href="#incidents/new/identity"');

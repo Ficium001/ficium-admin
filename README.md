@@ -23,15 +23,17 @@ Ficium's internal staff app. Not customer-facing. Modules:
     (Super admin is locked); new groups can be created and, once empty, retired. All four-eyes.
   - *Approvals*: what's waiting (with a now / after-approval table), and what was decided.
 
-  Approving an invite creates the person's ficium-auth login *as the approver* (`POST /auth/staff/provision`,
-  MFA staff token) in the same admin-DB transaction; if ficium-auth refuses, nothing is recorded. Someone
-  who already signs in to the other admin site keeps their login (`existing`, nothing sent). A reset
-  (`POST /auth/staff/reset`) makes the password unusable, signs them out everywhere, clears a lockout and
-  emails only them a 24 h link; nobody ever sees a password. Usernames, MFA and last sign-in are read live
-  from ficium-auth (`POST /auth/staff/lookup`), never copied here. Database: `app_admin/0017` and
-  `portal_admin/0014` (`team_four_eyes`, one template: `db/admin-db/platform/team_four_eyes.sql.tmpl`,
-  regenerate with `node scripts/gen-team-migration.mjs`); tests `db/admin-db/tests/team_four_eyes.sql`
-  (`-v db=app_admin` or `portal_admin`), `api/_tests/team.test.ts`. Needs the matching ficium-auth release.
+  Staff accounts live in Keycloak's `ficium-staff` realm, reached through the service client
+  `ficium-staff-provisioner` (manage users only; it cannot change how staff sign in). Approving an invite
+  creates the account and emails the person a set-up link, inside the same admin-DB transaction; if Keycloak
+  refuses or is unreachable, the transaction rolls back and the request stays pending. Someone who already
+  has a staff account keeps it. An approved sign-in reset ends every session and, with *reset passkeys*,
+  removes them (lost or replaced device); suspend and disable also end every session at once. Passkey
+  status, set-up state, lockout and last activity are read live from Keycloak, never copied here. The
+  sign-in mode (passkey only) is shown read-only: changing it is a reviewed change to the realm in
+  `ficium-identity`. Database: `app_admin/0017` and `portal_admin/0014` (`team_four_eyes`, one template:
+  `db/admin-db/platform/team_four_eyes.sql.tmpl`, regenerate with `node scripts/gen-team-migration.mjs`);
+  tests `db/admin-db/tests/team_four_eyes.sql` (`-v db=app_admin` or `portal_admin`), `api/_tests/team.test.ts`.
 
 - **Commission** (portal admin) — what Ficium charges a bank on each booked deal, per bank, product,
   both, or the platform default. Each rule is a fee model (portal-api db/072, shared logic in
@@ -48,22 +50,26 @@ Ficium's internal staff app. Not customer-facing. Modules:
 ## How it's protected
 
 ```
-browser ──/auth/* (Vercel rewrite)──► ficium-auth: password + TOTP MFA → RS256 access token (amr: mfa)
-        ──/api/* + Bearer token──► Vercel functions: verify token (JWKS, public key only) ──► Admin DB (Neon)
-                                    platform staff + MFA only      api.begin_session(sub, email, …)
+browser ──/sso/* (this site's Worker)──► Keycloak realm ficium-staff: passkey only → RS256 access token
+        ──/api/* + Bearer token ─► Cloudflare Access ─► Tunnel ─► admin API (Railway, private)
+                                    verify token (realm keys) ──► Admin DB (Neon)  api.begin_session(sub, email, …)
 ```
 
-- **Identity is ficium-auth** (decision 2026-10-26; Cloudflare Access remains a configuration-only
-  alternative). The API accepts a token only if it is RS256-signed by ficium-auth, belongs to the Ficium
-  platform institution (`PLATFORM_INSTITUTION_ID`), has a staff role (`STAFF_ROLES`, default
-  `super_admin`), a staff email domain (`STAFF_EMAIL_DOMAIN`) and **`amr` contains `mfa`**. A password-only
-  session gets `403 MFA_REQUIRED` and the app walks the user through TOTP enrolment.
+- **Identity is Keycloak** (`ficium-identity`, realm `ficium-staff`, ADR 0008; ficium-auth retired
+  11 Dec 2026). Staff sign in with a **passkey only**, no password. The API accepts a token only if it
+  is RS256-signed by the realm (`KC_STAFF_ISSUER`, keys fetched over the private network when
+  `KEYCLOAK_INTERNAL_URL` is set), carries this API's audience (`KC_STAFF_AUDIENCE`), comes from this
+  site's own client (`azp` = `KC_STAFF_CLIENT`), shows a passkey sign-in (`amr` contains `hwk`) and has
+  a verified staff email. Cloudflare Access (`CF_ACCESS_*`) remains a configuration-only alternative.
+- **Two gates before the code runs.** Cloudflare Access covers the whole admin host (email PIN), and
+  then the API checks the Keycloak token. The APIs have no public address: only the Tunnel reaches them.
 - **Then the admin DB decides**: the person must be an invited, active admin there, with the permission for
-  the action. Bank users can never get in: wrong institution, wrong role, not invited.
-- **Same-origin sign-in.** `/auth/*` is proxied to ficium-auth by a Vercel rewrite, so the CSP stays
-  `connect-src 'self'`, no CORS is needed, and the HttpOnly refresh cookie is first-party (works on Safari
-  and iOS). The access token is kept in memory only. Trade-off: ficium-auth sees Vercel's IP, so its
-  per-IP login throttle is shared by all admin users; per-account lockout and MFA still apply per person.
+  the action. Bank users can never get in: different realm, not invited.
+- **The refresh token never reaches page JavaScript.** The Worker (`worker/index.ts`) runs the sign-in
+  (PKCE S256, state, nonce) and keeps the refresh token in an `HttpOnly; Secure; SameSite=Strict`,
+  `__Host-` cookie, sealed with AES-256-GCM (`SESSION_KEY`). The access token is kept in memory only.
+  Each site (app, portal) has its own Keycloak client and its own `SESSION_KEY`. Everything is
+  same-origin, so the CSP stays `connect-src 'self'` and no CORS is needed.
 - **Fail closed.** No identity provider configured → 503. No or invalid token → 401.
 - **No service key.** CI fails if one appears. The backend's DB role has no table access at all: every
   request is one transaction that starts with `api.begin_session(sub, email, …)`, and the admin DB decides
@@ -74,8 +80,9 @@ browser ──/auth/* (Vercel rewrite)──► ficium-auth: password + TOTP MFA
 
 ## Two sites, one codebase
 
-The same repo deploys as **two separate Vercel projects**. Nothing is shared at runtime: each has
-its own admin database, its own credentials and its own URL.
+The same repo deploys as **two separate sites**, each a Cloudflare Worker with its own Railway API
+(`admin-app-api`, `admin-portal-api`). Nothing is shared at runtime: each has its own admin database,
+its own credentials, its own Keycloak client and its own URL.
 
 | | App admin | Portal admin |
 |---|---|---|
@@ -91,7 +98,7 @@ wrong product.
 has no Portal DB credentials at all. It reads and changes bank data only through portal-api's
 `/internal/admin/v1` endpoints. Every call is HMAC-signed with `ADMIN_PORTAL_SIGNING_KEY` (same
 `Ficium-Signature` scheme as the integration contract) **and** carries the signed-in staff
-member's own ficium-auth token, which portal-api re-verifies (platform staff, MFA). Neither a
+member's own Keycloak staff token (passkey), which portal-api re-verifies. Neither a
 leaked key nor a stolen token is enough alone.
 
 Compliance flow: document reviews are decided by one reviewer. Waivers are four-eyes: one admin
@@ -178,7 +185,7 @@ per service (`api/_lib/services.ts`, served as `/api/audit?module=services`: the
 |---|---|---|
 | This admin API | This admin API | answering the request |
 | Admin DB (`app_admin`) | Admin DB (`portal_admin`) | `select 1`, timed |
-| Sign-in service (ficium-auth) | Sign-in service | `GET /.well-known/jwks.json`, keys present |
+| Sign-in service (Keycloak) | Sign-in service (Keycloak) | the `ficium-staff` realm's public keys, present |
 | Borrower app | Portal API | `GET /api/keepalive` (also App DB and missing migrations) / `GET /health` |
 | Channel to the borrower app | Channel to the portal | the existing signed read (`op=admin-app` stats / query `traffic.overview`) |
 | Delivery of changes | — | outbox backlog and dead letters (`api.ops_health_view`, needs `audit.read`) |
@@ -221,21 +228,26 @@ rotation period, whichever is first. Served as `/api/audit?module=credentials` (
 
 ### Latest deploys
 
-Services also shows, per project, whether the newest commit on `main` reached production, read from the
-commit statuses Vercel and Railway post to GitHub. A failed deploy is "Failed" with a link to the build log
-(only ever a vercel.com or railway.com link); production keeps running the last good deploy.
+Services also shows, per project, whether the newest commit on `main` reached this environment:
+
+- **Websites** (Cloudflare Workers) deploy from GitHub Actions: the check run `deploy-<env>`.
+- **APIs** (Railway) post a commit status `<Railway project> - <service>`. Only this environment's own
+  project counts (`RAILWAY_PROJECT_NAME`, set by Railway), so a UAT deploy is never read as production's.
+
+`<env>` is `DEPLOY_ENV`, else Doppler's `DOPPLER_ENVIRONMENT`, else `uat`. A failed deploy is "Failed" with a
+link to the log (only ever a github.com or railway.com link); the last good deploy keeps serving.
 
 | App site | Portal site |
 |---|---|
-| Borrower app (`ficium`, Vercel) | Bank portal (`ficium-portal`, Vercel) |
-| This admin site (`ficium-admin`, Vercel `ficium-admin`) | Portal API (`ficium-portal-api`, Railway) |
-| Sign-in service (`ficium-auth`, Railway) | This admin site (`ficium-admin`, Vercel `ficium-portal-admin`) |
-| | Sign-in service (`ficium-auth`, Railway) |
+| Borrower app website (`ficium`, Workers) | Bank portal website (`ficium-portal`, Workers) |
+| Borrower API (`ficium`, Railway `ficium-api`) | Portal API (`ficium-portal-api`, Railway) |
+| This admin site (`ficium-admin`, Workers) | This admin site (`ficium-admin`, Workers) |
+| This admin site's API (Railway `admin-app-api`) | This admin site's API (Railway `admin-portal-api`) |
+| Sign-in service (`ficium-identity`, Railway) | Sign-in service (`ficium-identity`, Railway) |
 
-Needs `GITHUB_STATUS_TOKEN` on both admin projects: a **fine-grained** token, owner Ficium001, only the
-repositories above, permission **Commit statuses: read** and nothing else. Record its expiry under Keys
-and tokens. Without it the rows say "Not set up"; when it expires they say so, not "Failed". Vercel API
-tokens are deliberately not used: they cannot be made read-only.
+Needs `GITHUB_STATUS_TOKEN` in both admin API configs: a **fine-grained** token, owner Ficium001, only the
+repositories above, permissions **Commit statuses: read** and **Checks: read**, nothing else. Record its
+expiry under Keys and tokens. Without it the rows say "Not set up"; when it expires they say so, not "Failed".
 
 ### Database changes merged but not applied
 
@@ -266,8 +278,8 @@ borrower app: /api/internal?op=admin-app  ◄─ this page reads totals per app 
   matching migration (`20261116120000_app_release_policy.sql`) was applied to the App DB the same day.
 - Permissions: `release.view` (all roles), `release.request` (super admin, operations),
   `release.approve` (super admin, compliance). Never your own request.
-- The API is served by the `api/kyc.ts` function file as `/api/kyc?module=releases`, because the Vercel
-  plan allows 12 function files and this site has 12. The handler is `api/_lib/releases.ts`.
+- The API is served as `/api/kyc?module=releases` (grouped when the old host allowed 12 function files).
+  The handler is `api/_lib/releases.ts`.
 - "In force in the apps" on the page means the borrower app has applied the same policy version as the
   admin DB. "Not yet delivered" means the outbox is still retrying (hourly, alert after dead-letter).
 - The page also lists the errors the phone apps reported in the last 7 days, per app version, most
@@ -319,8 +331,8 @@ admin** project; without them every event fails and backs off, and the health ch
 
 | Name | Value |
 |---|---|
-| `APP_ADMIN_SYNC_URL` | `https://<borrower app host>/api/internal` (each call sets its own `?op=`; a wrong host, path or scheme shows as down on Services and alerts hourly) |
-| `APP_ADMIN_SYNC_SIGNING_KEY` | new random key; the same value goes in the `ficium` Vercel project as `ADMIN_SYNC_VERIFY_KEYS` |
+| `APP_ADMIN_SYNC_URL` | `http://ficium-api.railway.internal:8080/api/internal` (private network; https elsewhere; each call sets its own `?op=`; a wrong host, path or scheme shows as down on Services and alerts hourly) |
+| `APP_ADMIN_SYNC_SIGNING_KEY` | new random key; the same value goes in Doppler `ficium-app` as `ADMIN_SYNC_VERIFY_KEYS` |
 
 The old direct App DB connection (`APP_DB_SYNC_URL`, `APP_DB_CA_CERT`, role `ficium_admin_sync`) was
 removed on 2026-11-24: no service holds credentials to another service's database.
@@ -375,28 +387,32 @@ api.* writes change + audit + outbox ─► /api/outbox-dispatch ─► admin.sy
 ```
 
 - **Trigger:** App DB `pg_cron` job `admin-outbox-sweep` (hourly, `admin.trigger_outbox_dispatch()`, migration
-  `admin_outbox_trigger_v1`) calls the endpoint. Not Vercel Cron: Hobby allows daily only and fails deploys
-  otherwise. Hourly because each call wakes the Neon DB (free tier scales to zero); after the cut-over the
+  `admin_outbox_trigger_v1`, Access token added in `20261201180000_admin_outbox_cf_access`) calls the
+  endpoint. Hourly because each call wakes the Neon DB (free tier scales to zero); after the cut-over the
   admin API dispatches right after each write, so the sweep only handles retries.
-- `/api/outbox-dispatch` is **not** behind Cloudflare Access (the scheduler calls it directly); it requires
-  `Authorization: Bearer $CRON_SECRET` and fails closed (503) without a 32+ character secret.
+- `/api/outbox-dispatch` is behind its own Cloudflare Access app, opened only by the scheduler's service
+  token (`ficium-infra` `machine_access.tf`); the API also requires `Authorization: Bearer $CRON_SECRET`
+  and fails closed (503) without a 32+ character secret.
 - One database credential, `app_admin_worker` (Neon, outbox functions only), plus the HMAC key that signs
   each delivery to the app's API (`APP_ADMIN_SYNC_SIGNING_KEY`). See `.env.example`.
 - Safe under retries, overlap and reordering: leases + `SKIP LOCKED` on the Neon side, per-aggregate
   version + event-id dedupe on the App DB side. Failures back off exponentially and dead-letter after
   12 attempts (`outbox.event.failed_at`).
 
-Enable it: (1) Doppler `ficium-admin/prd` → Vercel Production: `ADMIN_DB_WORKER_URL`, `APP_ADMIN_SYNC_URL`,
-`APP_ADMIN_SYNC_SIGNING_KEY`, `CRON_SECRET`; redeploy. (2) Supabase SQL editor, same secret value:
-`select vault.create_secret('<CRON_SECRET>', 'admin_outbox_cron_secret');` then clear the editor history.
+Enable it in a new environment: (1) Doppler `ficium-admin/<env>_app`: `ADMIN_DB_WORKER_URL`,
+`APP_ADMIN_SYNC_URL`, `APP_ADMIN_SYNC_SIGNING_KEY`, `CRON_SECRET` (the sync redeploys). (2) App DB SQL editor,
+same secret value and the Access token from `terraform output machine_tokens`:
+`select vault.create_secret('<CRON_SECRET>', 'admin_outbox_cron_secret');` (and
+`admin_outbox_cf_access_id` / `_secret`, `admin_outbox_dispatch_url`), then clear the editor history.
 Until (1) the endpoint answers 503; until (2) the sweep does nothing.
 
 ## Develop
 
 ```
 npm ci
-cp .env.example .env.local   # set ALLOW_DEV_AUTH=1 and DEV_ACTOR; ignored on Vercel
-npx vercel dev
+cp .env.example .env.local   # set ALLOW_DEV_AUTH=1 and DEV_ACTOR; refused on any hosted deployment
+npm run build:api && node --env-file=.env.local dist-server/index.js   # API on :8080
+npm run dev                  # site on Vite; sign-in (/sso/*) needs `npx wrangler dev`, see vite.config.ts
 ```
 
 Check names and descriptions live in `api/_lib/checks.ts`. The keys must match `kyc.check_setting` in the

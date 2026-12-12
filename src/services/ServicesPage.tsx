@@ -59,8 +59,8 @@ export default function ServicesPage() {
 
 /** Deploy rows (latest production build per project) are shown apart from the live tests. */
 const isDeploy = (key: string) => key.startsWith("deploy_");
-/** Only ever a link the server allowed (Vercel or Railway, https); checked again here. */
-const safeLink = (u: string | undefined) => (u && /^https:\/\/(vercel\.com|railway\.com|railway\.app)\//.test(u) ? u : undefined);
+/** Only ever a link the server allowed (GitHub or Railway, https); checked again here. */
+const safeLink = (u: string | undefined) => (u && /^https:\/\/(github\.com|railway\.com|railway\.app)\//.test(u) ? u : undefined);
 
 /** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
 export function ServicesView({ state, busy, error, onTest, onTestAll }: {
@@ -95,7 +95,7 @@ export function ServicesView({ state, busy, error, onTest, onTestAll }: {
       {state.services.some((s) => isDeploy(s.key)) && <>
         <h2 className="group">Latest deploys</h2>
         <p className="hint">
-          Whether the newest commit on main of each project reached production, as Vercel and Railway report it to GitHub.
+          Whether the newest commit on main of each project reached this environment, as GitHub Actions (websites) and Railway (APIs) report it to GitHub.
           A failed deploy leaves the previous version running, so nothing merged since is live.
         </p>
         <Table caption="Latest production deploy per project" first="Project"
