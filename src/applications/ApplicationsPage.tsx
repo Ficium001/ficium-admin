@@ -5,6 +5,7 @@ import {
   load, review, askProvision, approveProvision, rejectProvision, withdrawProvision, resendInvite,
   type View, type Application, type ProvisionRequest, type Status, type Invite, type Admin,
 } from "./api";
+import { slugOk, suggestSlug } from "../shared/slug";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const LABEL: Record<Status, string> = {
@@ -106,7 +107,7 @@ function Pending({ r, mine, onDone }: { r: ProvisionRequest; mine: boolean; onDo
     <li className="breaker on">
       <div className="text">
         <h2>Create {r.target_label}</h2>
-        <p>Contract {r.args.contract_reference} · {r.args.deployment_model} · asked by {r.maker_email} · {fmt(r.created_at)}</p>
+        <p>Contract {r.args.contract_reference} · {r.args.deployment_model}{r.args.portal_slug ? ` · signs in at ${r.args.portal_slug}.portal.ficium.net` : ""} · asked by {r.maker_email} · {fmt(r.created_at)}</p>
         {requestAdmins(r) ? (
           <><p>Administrators ({requestAdmins(r)!.length}), each invited to set a password:</p>
             <ul>{requestAdmins(r)!.map((x, i) => <li key={x.email}>{x.name} &lt;{x.email}&gt;{i === 0 ? " (primary)" : ""}</li>)}</ul></>
@@ -224,6 +225,7 @@ export const adminsValid = (list: Admin[]) =>
 
 export function Provision({ a, onCancel, onDone }: { a: Application; onCancel: () => void; onDone: () => void }) {
   const [contract, setContract] = useState("");
+  const [slug, setSlug] = useState(suggestSlug(a.institution_name));
   const [model, setModel] = useState("saas");
   const [reason, setReason] = useState("");
   // Prefilled with the application's two administrators; staff can correct, add or remove.
@@ -242,7 +244,7 @@ export function Provision({ a, onCancel, onDone }: { a: Application; onCancel: (
     <form className="confirm" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
       try {
-        await askProvision(a, contract.trim(), model, reason.trim(), clean);
+        await askProvision(a, contract.trim(), model, reason.trim(), clean, slug);
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
     }}>
@@ -267,6 +269,10 @@ export function Provision({ a, onCancel, onDone }: { a: Application; onCancel: (
             onClick={() => setAdmins([...admins, { name: "", email: "" }])}>Add an administrator</button>
         )}
       </fieldset>
+      <label htmlFor="p-slug">Sign-in address</label>
+      <input id="p-slug" maxLength={30} value={slug} onChange={(e) => setSlug(e.target.value.trim().toLowerCase())} />
+      <p className="hint">The bank&apos;s staff sign in at <b>{slug || "…"}.portal.ficium.net</b>, with sign-in rules the bank sets itself. It can&apos;t be changed later.</p>
+      {slug && !slugOk(slug) && <p className="err">3-30 lowercase letters, digits or single hyphens, starting with a letter.</p>}
       <label htmlFor="p-contract">Signed contract reference</label>
       <input id="p-contract" maxLength={100} value={contract} onChange={(e) => setContract(e.target.value)} />
       <label htmlFor="p-model">Deployment</label>
@@ -281,7 +287,7 @@ export function Provision({ a, onCancel, onDone }: { a: Application; onCancel: (
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
         <button type="button" className="ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="submit" className="primary" disabled={busy || contract.trim().length < 3 || reason.trim().length < 10 || !adminsOk}>
+        <button type="submit" className="primary" disabled={busy || contract.trim().length < 3 || reason.trim().length < 10 || !adminsOk || !slugOk(slug)}>
           {busy ? "Sending…" : "Send for approval"}
         </button>
       </div>

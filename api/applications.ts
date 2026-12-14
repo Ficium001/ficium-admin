@@ -66,6 +66,10 @@ export function buildProvision(b: Record<string, unknown>) {
   need(contract.length >= 3 && contract.length <= 100, "Enter the signed contract's reference (3-100 characters)");
   need(MODELS.has(model), "deployment_model must be saas, paas or on_prem");
   need(reason.length >= 10, "Give a reason of at least 10 characters");
+  // The bank's own sign-in address (ADR 0009): <slug>.portal.ficium.net, realm bank-<slug>.
+  const slug = str(b.portal_slug).toLowerCase();
+  need(/^[a-z][a-z0-9-]{1,28}[a-z0-9]$/.test(slug) && !slug.includes("--"),
+       "The sign-in address must be 3-30 lowercase letters, digits or single hyphens, starting with a letter");
   // The bank's administrators: a bank needs two because changes to its users are four-eyes.
   const admins = Array.isArray(b.admins) ? (b.admins as unknown[]) : [];
   need(admins.length >= 2 && admins.length <= MAX_ADMINS, `List 2 to ${MAX_ADMINS} administrators`);
@@ -79,7 +83,7 @@ export function buildProvision(b: Record<string, unknown>) {
   need(new Set(list.map((x) => x.email)).size === list.length, "Each administrator must be a different person");
   return {
     key: rid, label: `${name} (${ref})`, reason,
-    args: { request_id: rid, contract_reference: contract, deployment_model: model, admins: list },
+    args: { request_id: rid, contract_reference: contract, deployment_model: model, portal_slug: slug, admins: list },
   };
 }
 

@@ -15,7 +15,7 @@ export type Application = {
 export type Admin = { name: string; email: string; primary?: boolean };
 export type ProvisionRequest = {
   id: string; op: "institution.provision"; target_key: string; target_label: string;
-  args: { request_id: string; contract_reference: string; deployment_model: string;
+  args: { request_id: string; contract_reference: string; deployment_model: string; portal_slug?: string;
           admins?: Admin[]; second_admin_name?: string; second_admin_email?: string };
   reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
   maker_email: string; checker_email: string | null; decision_note: string | null; decided_at: string | null;
@@ -37,9 +37,9 @@ export const load = (status: "open" | "closed") => call<View>(undefined, `?statu
 export const review = (a: Application, status: Status, note: string) =>
   post("review", { request_id: a.request_id, reference: a.reference, status, note });
 export const askProvision = (a: Application, contract_reference: string, deployment_model: string, reason: string,
-  admins: Admin[]) =>
+  admins: Admin[], portal_slug: string) =>
   post("provision_request", { request_id: a.request_id, reference: a.reference, institution_name: a.institution_name,
-    contract_reference, deployment_model, reason, admins });
+    contract_reference, deployment_model, reason, admins, portal_slug });
 export const approveProvision = (r: ProvisionRequest, note: string) =>
   post<{ invite: Invite; invites?: Invite[] }>("provision_approve", { id: r.id, version: r.version, note });
 export const rejectProvision = (r: ProvisionRequest, note: string) => post("provision_reject", { id: r.id, version: r.version, note });
