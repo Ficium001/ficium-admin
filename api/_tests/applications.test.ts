@@ -9,6 +9,7 @@ const H = { authorization: "Bearer staff-token" };
 const post = (b: Record<string, unknown>) => ({ method: "POST", headers: H, body: b });
 const ADMINS = [{ name: "Ada Lovelace", email: "ada@zzbank.mu" }, { name: "Grace Hopper", email: "grace@zzbank.mu" }];
 const prov = { request_id: APP, reference: "AB12CD34EF", institution_name: "ZZ Bank", contract_reference: "MSA-2026-014",
+  portal_slug: "zz-bank",
   deployment_model: "saas", reason: "Contract signed on 12 Nov, licence checked", admins: ADMINS };
 const OPEN = [{ request_id: APP, status: "approved", institution_name: "ZZ Bank", contact_name: "Ada Lovelace", contact_email: "ada@zzbank.mu" }];
 const port = (command: (c: any) => unknown = () => ({})) => fakePortal({ "access_requests.list": OPEN }, command);
@@ -82,7 +83,7 @@ describe("/api/applications (portal admin site)", () => {
     expect(r.code).toBe(200);
     const params = db.calls[0]!.params as any[];
     expect(params.slice(0, 5)).toEqual(["institution.provision", APP, "ZZ Bank (AB12CD34EF)",
-      { request_id: APP, contract_reference: "MSA-2026-014", deployment_model: "saas", admins: ADMINS }, prov.reason]);
+      { request_id: APP, contract_reference: "MSA-2026-014", deployment_model: "saas", portal_slug: "zz-bank", admins: ADMINS }, prov.reason]);
     expect(params[6].rows).toContainEqual({ field: "Administrator (primary)", before: null, after: "Ada Lovelace (ada@zzbank.mu)" });
     expect(params[6].rows).toContainEqual({ field: "Administrator", before: null, after: "Grace Hopper (grace@zzbank.mu)" });
     expect(params[6].rows).toContainEqual({ field: "Application", before: "Approved, awaiting contract", after: "Provisioned" });
@@ -98,6 +99,8 @@ describe("/api/applications (portal admin site)", () => {
 
   it.each([
     [{ contract_reference: "" }, "contract"],
+    [{ portal_slug: "admin--x" }, "sign-in address"],
+    [{ portal_slug: "" }, "sign-in address"],
     [{ deployment_model: "cloud" }, "deployment_model"],
     [{ reason: "short" }, "10 characters"],
   ])("provision_request rejects %j", (over, msg) => {

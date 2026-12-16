@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { claims } from "../auth/client";
 import { load, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module } from "./api";
+import { slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
 import Decisions from "../shared/Decisions";
 
@@ -11,6 +12,7 @@ const describe = (r: ChangeRequest) =>
   : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
+  : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
 
 export default function InstitutionsPage() {
@@ -116,10 +118,11 @@ function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone:
 }
 
 function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
-  const [form, setForm] = useState<null | "approve" | "suspend" | "module" | "admin">(null);
+  const [form, setForm] = useState<null | "approve" | "suspend" | "module" | "admin" | "realm">(null);
   return (
     <div className="confirm">
       <p>{inst.legal_name} · {inst.institution_type} · {inst.country}{inst.primary_contact_email ? ` · ${inst.primary_contact_name ?? ""} <${inst.primary_contact_email}>` : ""}</p>
+      <p>{inst.keycloak_realm ? `Signs in at ${inst.portal_slug}.portal.ficium.net (own rules)` : "Signs in through Ficium's shared sign-in"}</p>
       {inst.suspension_reason && <p className="consequence">Suspended: “{inst.suspension_reason}”</p>}
       <ul className="board">
         {catalog.map((m) => {
@@ -134,6 +137,7 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
             {!inst.approved && <button className="ghost" onClick={() => setForm("approve")}>Ask to approve</button>}
             {inst.onboarding_stage !== "suspended" && <button className="ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
             <button className="ghost" onClick={() => setForm("module")}>Change a module</button>
+            {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
             {(inst.active_admins ?? inst.active_members) < 2 && <button className="ghost" onClick={() => setForm("admin")}>
               {(inst.active_admins ?? inst.active_members) === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
           </div>}
@@ -141,7 +145,8 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
   );
 }
 
-function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "suspend" | "module" | "admin"; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
+function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "suspend" | "module" | "admin" | "realm"; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
+  const [slug, setSlug] = useState(suggestSlug(inst.name));
   const [reason, setReason] = useState("");
   const [code, setCode] = useState(catalog[0]?.module_code ?? "");
   const [status, setStatus] = useState("active");
@@ -152,14 +157,15 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const op = kind === "approve" ? "institution.approve" : kind === "suspend" ? "institution.suspend"
-    : kind === "admin" ? "institution.invite_admin" : "entitlement.set";
+    : kind === "admin" ? "institution.invite_admin" : kind === "realm" ? "institution.move_to_own_realm" : "entitlement.set";
   return (
     <form className={`confirm ${kind === "suspend" ? "grave" : ""}`} onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
       try {
         await ask({ op, institution_id: inst.institution_id, institution_name: inst.name, reason: reason.trim(),
           ...(kind === "module" && { module_code: code, status, plan_tier: tier, valid_to: until ? `${until}T23:59:59Z` : undefined }),
-          ...(kind === "admin" && { email: email.trim(), full_name: fullName.trim() }) });
+          ...(kind === "admin" && { email: email.trim(), full_name: fullName.trim() }),
+          ...(kind === "realm" && { portal_slug: slug }) });
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
     }}>
@@ -170,6 +176,12 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
         <input id="a-email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         <label htmlFor="a-name">Their full name</label>
         <input id="a-name" maxLength={200} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+      </>}
+      {kind === "realm" && <>
+        <p className="consequence">Once approved, {inst.name} gets its own sign-in at <b>{slug || "…"}.portal.ficium.net</b>, where its administrators set their own password, second-factor and timeout rules. Each of its {inst.active_members} active users is emailed to set a new password and second factor; their current sign-in stops working.</p>
+        <label htmlFor="r-slug">Sign-in address</label>
+        <input id="r-slug" maxLength={30} value={slug} onChange={(e) => setSlug(e.target.value.trim().toLowerCase())} />
+        {slug && !slugOk(slug) && <p className="err">3-30 lowercase letters, digits or single hyphens, starting with a letter.</p>}
       </>}
       {kind === "module" && <>
         <label htmlFor="m-code">Module</label>
@@ -187,7 +199,7 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
       {err && <p className="err" role="alert">{err}</p>}
       <div className="actions">
         <button type="button" className="ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="submit" className="primary" disabled={busy || reason.trim().length < 10 || (kind === "admin" && (!email.includes("@") || fullName.trim().length < 2))}>{busy ? "Sending…" : "Send for approval"}</button>
+        <button type="submit" className="primary" disabled={busy || reason.trim().length < 10 || (kind === "admin" && (!email.includes("@") || fullName.trim().length < 2)) || (kind === "realm" && !slugOk(slug))}>{busy ? "Sending…" : "Send for approval"}</button>
       </div>
     </form>
   );

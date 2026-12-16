@@ -42,5 +42,6 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0015_compliance_documents", checksum: "5a4da8416c73af88a967dd2b3dcb906edb82269211528684f1a7f9282ebfbc14" },
     { version: "0016_portal_subject_accepts_keycloak", checksum: "c17f2eb46b92612cad66a291898fb07ab178362a37ee60129bbf24eddeabd6fd" },
     { version: "0017_relink_staff_to_keycloak", checksum: "ccae41a733de8edc828e9c264ecd9cd0dec729fba8162e7537c9d97c120db356" },
+    { version: "0018_move_to_own_realm", checksum: "70155ebf4777eb0c7ddf695b3f16a9fb0389906f9cbf973a4e05536385316102" },
   ],
 };

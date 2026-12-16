@@ -21,6 +21,7 @@ type Ent = { module_code: string; status: string; plan_tier: string | null; vali
 type Inst = {
   institution_id: string; name: string; approved: boolean; suspended_at: string | null;
   active_members: number | string; entitlements: Ent[];
+  portal_slug?: string | null; keycloak_realm?: string | null;
 };
 type Rule = ModelLike & {
   rule_id: string; institution_id: string | null; product_code: string | null; rate: string | null;
@@ -76,6 +77,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const i = await institution(portal, actor, String(args.institution_id));
       return { active_members: Number(i.active_members) };
     }
+    case "institution.move_to_own_realm": {
+      const i = await institution(portal, actor, String(args.institution_id));
+      return { active_members: Number(i.active_members), keycloak_realm: i.keycloak_realm ?? null };
+    }
     case "entitlement.set": {
       const i = await institution(portal, actor, String(args.institution_id));
       const e = (i.entitlements ?? []).find((x) => x.module_code === args.module_code);
@@ -120,6 +125,10 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
     case "institution.suspend":
       return [{ field: "Status", before: String(s.status), after: "Suspended" },
               { field: "Effect", before: null, after: "Its users can no longer sign in or bid" }];
+    case "institution.move_to_own_realm":
+      return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}.portal.ficium.net (own rules)` },
+              { field: "Users", before: `${s.active_members} active`,
+                after: "Each emailed to set a new password and second factor; old sign-ins stop" }];
     case "institution.invite_admin":
       return [{ field: "Active users", before: String(s.active_members), after: String(s.active_members) },
               { field: "First administrator", before: "None", after: `${a("full_name")} (${a("email")})` }];
@@ -190,6 +199,9 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   const before = await snapshot(op, args, portal, actor);
   if (op === "institution.provision" && before.status !== "approved") {
     throw new ChangeError("Only an approved application can be provisioned");
+  }
+  if (op === "institution.move_to_own_realm" && before.keycloak_realm) {
+    throw new ChangeError("This bank already has its own sign-in");
   }
   const change: Change = { rows: rows(op, args, before), described: true };
   return { before, change };
