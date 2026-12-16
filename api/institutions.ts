@@ -39,8 +39,10 @@ const live: Deps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
-  "institution.set_bid_disclosure"]);
+  "institution.set_bid_disclosure", "institution.move_to_own_realm"]);
 const DISCLOSURES = new Set(["named", "anonymous"]);
+// A bank's sign-in address part (ADR 0009); portal-api checks it again, with its reserved words.
+const SLUG = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const STATUSES = new Set(["active", "trial", "suspended", "expired"]);
 const TIERS = new Set(["trial", "standard", "professional", "enterprise"]);
@@ -64,6 +66,11 @@ export function buildRequest(b: Record<string, unknown>) {
     const mode = str(b.bid_disclosure);
     need(DISCLOSURES.has(mode), "bid_disclosure must be named or anonymous");
     return { op, key: `${iid}:bid_disclosure`, label: `${name}: bids ${mode}`, args: { institution_id: iid, bid_disclosure: mode, reason }, reason };
+  }
+  if (op === "institution.move_to_own_realm") {
+    const slug = str(b.portal_slug).toLowerCase();
+    need(SLUG.test(slug) && !slug.includes("--"), "The sign-in address must be 3-30 lowercase letters, digits or single hyphens, starting with a letter");
+    return { op, key: iid, label: `${name}: ${slug}`, args: { institution_id: iid, portal_slug: slug, reason }, reason };
   }
   if (op === "institution.invite_admin") {
     const email = str(b.email).toLowerCase(), full = str(b.full_name);
@@ -143,12 +150,16 @@ export function makeHandler(deps: Deps) {
             const out = (await q("select api.change_request_record_result($1, $2) as v", [id, { data: result }])).rows[0]?.v;
             return { out, op: a.command?.op as string | undefined, result };
           });
-          if (op !== "institution.invite_admin") return res.status(200).json({ request: out });
+          if (op !== "institution.invite_admin" && op !== "institution.move_to_own_realm") {
+            return res.status(200).json({ request: out });
+          }
           // portal-api emailed the link after its command committed; a failure leaves the
           // admin re-invitable.
-          const { email: _e, ...invite } = invitesSentByPortal(result)[0]
-            ?? { email: "", error: "portal-api reported no invitation" };
-          return res.status(200).json({ request: out, invite });
+          const sent = invitesSentByPortal(result);
+          const { email: _e, ...invite } = sent[0] ?? { email: "", error: "portal-api reported no invitation" };
+          // move_to_own_realm invites every member again, in the bank's own realm.
+          return res.status(200).json({ request: out, invite,
+            ...(op === "institution.move_to_own_realm" && { invites: sent }) });
         }
         case "reject": {
           const id = str(b.id), v = version(b.version), note = str(b.note);

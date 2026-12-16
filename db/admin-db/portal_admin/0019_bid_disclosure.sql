@@ -1,4 +1,4 @@
--- 0018_bid_disclosure.sql — Ficium decides whether a bank bids with its name or
+-- 0019_bid_disclosure.sql — Ficium decides whether a bank bids with its name or
 -- anonymously (portal-api db/106, contract 1.11.0). Same four-eyes workflow and
 -- permissions as approving or suspending a bank: one admin asks, a different
 -- admin approves, portal-api applies it to the bank's next bids.

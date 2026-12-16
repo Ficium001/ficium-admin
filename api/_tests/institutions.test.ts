@@ -161,3 +161,18 @@ describe("/api/institutions (portal admin site)", () => {
     expect(r.code).toBe(200); expect(r.body.invite).toBeUndefined();
   });
 });
+
+describe("institution.move_to_own_realm (ADR 0009)", () => {
+  const base = { institution_id: "98510795-e46e-44f1-877e-288ec6d1e15c", institution_name: "ABSA (MAURITIUS)",
+                 reason: "Own sign-in rules before go-live" };
+  it("carries the bank's sign-in address, lower-cased", () => {
+    const r = buildRequest({ ...base, op: "institution.move_to_own_realm", portal_slug: "ABSA" });
+    expect(r.args).toEqual({ institution_id: base.institution_id, portal_slug: "absa", reason: base.reason });
+    expect(r.label).toBe("ABSA (MAURITIUS): absa");
+  });
+  it("refuses an address that can't be a hostname", () => {
+    for (const s of ["", "ab", "1bank", "a--b", "bank-", "b@nk"]) {
+      expect(() => buildRequest({ ...base, op: "institution.move_to_own_realm", portal_slug: s })).toThrow("sign-in address");
+    }
+  });
+});
