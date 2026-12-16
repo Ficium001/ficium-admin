@@ -20,7 +20,7 @@ export type Snapshot = Record<string, unknown>;
 type Ent = { module_code: string; status: string; plan_tier: string | null; valid_to: string | null };
 type Inst = {
   institution_id: string; name: string; approved: boolean; suspended_at: string | null;
-  active_members: number | string; entitlements: Ent[];
+  active_members: number | string; entitlements: Ent[]; bid_disclosure?: string;
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 type Rule = ModelLike & {
@@ -77,6 +77,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const i = await institution(portal, actor, String(args.institution_id));
       return { active_members: Number(i.active_members) };
     }
+    case "institution.set_bid_disclosure": {
+      const i = await institution(portal, actor, String(args.institution_id));
+      return { bid_disclosure: i.bid_disclosure ?? "named" };
+    }
     case "institution.move_to_own_realm": {
       const i = await institution(portal, actor, String(args.institution_id));
       return { active_members: Number(i.active_members), keycloak_realm: i.keycloak_realm ?? null };
@@ -132,6 +136,17 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
     case "institution.invite_admin":
       return [{ field: "Active users", before: String(s.active_members), after: String(s.active_members) },
               { field: "First administrator", before: "None", after: `${a("full_name")} (${a("email")})` }];
+    case "institution.set_bid_disclosure": {
+      const label = (m: unknown) => (m === "anonymous" ? "Anonymous" : "With its name");
+      return [
+        { field: "Bids", before: label(s.bid_disclosure), after: label(args.bid_disclosure) },
+        { field: "Borrower sees", before: s.bid_disclosure === "anonymous" ? "\"Anonymous institution\"" : "The bank's name",
+          after: args.bid_disclosure === "anonymous" ? "\"Anonymous institution\"" : "The bank's name" },
+        { field: "Bank sees", before: s.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed",
+          after: args.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed" },
+        { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
+      ];
+    }
     case "entitlement.set": {
       const had = s.exists === true;
       return [

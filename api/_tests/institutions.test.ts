@@ -117,6 +117,14 @@ describe("/api/institutions (portal admin site)", () => {
     expect(s.args).toEqual({ institution_id: INST, reason: base.reason });
   });
 
+  it("set_bid_disclosure takes named or anonymous only, keyed so it can't race itself", () => {
+    expect(() => buildRequest({ ...base, op: "institution.set_bid_disclosure", bid_disclosure: "secret" })).toThrow("bid_disclosure");
+    expect(() => buildRequest({ ...base, op: "institution.set_bid_disclosure" })).toThrow("bid_disclosure");
+    const r = buildRequest({ ...base, op: "institution.set_bid_disclosure", bid_disclosure: "anonymous" });
+    expect(r.key).toBe(`${INST}:bid_disclosure`);
+    expect(r.args).toEqual({ institution_id: INST, bid_disclosure: "anonymous", reason: base.reason });
+  });
+
   it("invite_admin needs an email and a name, and is stored as a four-eyes request", async () => {
     expect(() => buildRequest({ ...base, op: "institution.invite_admin", email: "x", full_name: "MCB Ops" })).toThrow("email");
     expect(() => buildRequest({ ...base, op: "institution.invite_admin", email: "ops@mcb.mu", full_name: "" })).toThrow("full_name");

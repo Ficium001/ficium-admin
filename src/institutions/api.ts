@@ -7,12 +7,14 @@ export type Institution = {
   onboarding_stage: string; approved: boolean; approved_at: string | null; suspended_at: string | null;
   suspension_reason: string | null; primary_contact_name: string | null; primary_contact_email: string | null;
   created_at: string; active_members: number; active_admins?: number; entitlements: Entitlement[];
+  bid_disclosure?: "named" | "anonymous";
   /** Its own sign-in (ADR 0009); null while it still uses Ficium's shared sign-in. */
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
+    | "institution.set_bid_disclosure"
     | "institution.move_to_own_realm"
     | "institution.provision";   // shown here once decided (created on the Applications page)
   target_key: string; target_label: string;

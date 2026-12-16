@@ -12,6 +12,7 @@ const describe = (r: ChangeRequest) =>
   : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
+  : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
   : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
 
@@ -53,7 +54,7 @@ export default function InstitutionsPage() {
                 <button className="row-btn" aria-expanded={open === i.institution_id} onClick={() => setOpen(open === i.institution_id ? null : i.institution_id)}>
                   <span className="text">
                     <strong>{i.name}</strong>
-                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s)</span>
+                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s) · bids {i.bid_disclosure === "anonymous" ? "anonymously" : "named"}</span>
                   </span>
                   <span aria-hidden>{open === i.institution_id ? "−" : "+"}</span>
                 </button>
@@ -118,12 +119,16 @@ function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone:
 }
 
 function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
-  const [form, setForm] = useState<null | "approve" | "suspend" | "module" | "admin" | "realm">(null);
+  const [form, setForm] = useState<null | "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm">(null);
+  const anonymous = inst.bid_disclosure === "anonymous";
   return (
     <div className="confirm">
       <p>{inst.legal_name} · {inst.institution_type} · {inst.country}{inst.primary_contact_email ? ` · ${inst.primary_contact_name ?? ""} <${inst.primary_contact_email}>` : ""}</p>
       <p>{inst.keycloak_realm ? `Signs in at ${inst.portal_slug}.portal.ficium.net (own rules)` : "Signs in through Ficium's shared sign-in"}</p>
       {inst.suspension_reason && <p className="consequence">Suspended: “{inst.suspension_reason}”</p>}
+      <p><strong>Bids:</strong> {anonymous
+        ? "anonymously. Borrowers see \"Anonymous institution\" until they accept; the bank sees anonymous borrowers."
+        : "with its name. Borrowers see the bank's name; a borrower who agreed is named to the bank once it bids."}</p>
       <ul className="board">
         {catalog.map((m) => {
           const e = inst.entitlements.find((x) => x.module_code === m.module_code);
@@ -137,6 +142,7 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
             {!inst.approved && <button className="ghost" onClick={() => setForm("approve")}>Ask to approve</button>}
             {inst.onboarding_stage !== "suspended" && <button className="ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
             <button className="ghost" onClick={() => setForm("module")}>Change a module</button>
+            <button className="ghost" onClick={() => setForm("disclosure")}>{anonymous ? "Ask to bid with its name" : "Ask to bid anonymously"}</button>
             {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
             {(inst.active_admins ?? inst.active_members) < 2 && <button className="ghost" onClick={() => setForm("admin")}>
               {(inst.active_admins ?? inst.active_members) === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
@@ -145,7 +151,7 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
   );
 }
 
-function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "suspend" | "module" | "admin" | "realm"; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
+function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm"; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
   const [slug, setSlug] = useState(suggestSlug(inst.name));
   const [reason, setReason] = useState("");
   const [code, setCode] = useState(catalog[0]?.module_code ?? "");
@@ -157,7 +163,9 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const op = kind === "approve" ? "institution.approve" : kind === "suspend" ? "institution.suspend"
-    : kind === "admin" ? "institution.invite_admin" : kind === "realm" ? "institution.move_to_own_realm" : "entitlement.set";
+    : kind === "admin" ? "institution.invite_admin" : kind === "disclosure" ? "institution.set_bid_disclosure"
+    : kind === "realm" ? "institution.move_to_own_realm" : "entitlement.set";
+  const nextMode = inst.bid_disclosure === "anonymous" ? "named" : "anonymous";
   return (
     <form className={`confirm ${kind === "suspend" ? "grave" : ""}`} onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
@@ -165,11 +173,15 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
         await ask({ op, institution_id: inst.institution_id, institution_name: inst.name, reason: reason.trim(),
           ...(kind === "module" && { module_code: code, status, plan_tier: tier, valid_to: until ? `${until}T23:59:59Z` : undefined }),
           ...(kind === "admin" && { email: email.trim(), full_name: fullName.trim() }),
+          ...(kind === "disclosure" && { bid_disclosure: nextMode }),
           ...(kind === "realm" && { portal_slug: slug }) });
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
     }}>
       {kind === "suspend" && <p className="consequence">Once approved, {inst.name} can no longer use the portal or bid.</p>}
+      {kind === "disclosure" && <p className="consequence">{nextMode === "anonymous"
+        ? `Once approved, ${inst.name}'s new bids show borrowers "Anonymous institution" (no name or logo) until the borrower accepts, and ${inst.name} sees only anonymous borrowers.`
+        : `Once approved, ${inst.name}'s new bids show its name, and borrowers who agreed are named to ${inst.name} once it bids.`} Bids already placed keep their mode.</p>}
       {kind === "admin" && <>
         <p className="consequence">{inst.name} has no active users. Once approved, this person becomes its administrator and is emailed a link to set a password; they then invite their own team.</p>
         <label htmlFor="a-email">Their work email</label>
