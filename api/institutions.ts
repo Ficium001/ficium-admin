@@ -5,7 +5,8 @@
  * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
  * POST /api/institutions { action, ... }
  *   request   { op, institution_id, institution_name, reason, module_code?, status?, plan_tier?, valid_to?,
- *               email?, full_name? }   (email + full_name for institution.invite_admin)
+ *               email?, full_name?, bid_disclosure? }   (email + full_name for institution.invite_admin;
+ *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure)
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
  *   withdraw  { id, version }
@@ -37,7 +38,9 @@ const live: Deps = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
-const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin"]);
+const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
+  "institution.set_bid_disclosure"]);
+const DISCLOSURES = new Set(["named", "anonymous"]);
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const STATUSES = new Set(["active", "trial", "suspended", "expired"]);
 const TIERS = new Set(["trial", "standard", "professional", "enterprise"]);
@@ -57,6 +60,11 @@ export function buildRequest(b: Record<string, unknown>) {
   need(reason.length >= 10, "Give a reason of at least 10 characters");
   if (op === "institution.approve") return { op, key: iid, label: name, args: { institution_id: iid }, reason };
   if (op === "institution.suspend") return { op, key: iid, label: name, args: { institution_id: iid, reason }, reason };
+  if (op === "institution.set_bid_disclosure") {
+    const mode = str(b.bid_disclosure);
+    need(DISCLOSURES.has(mode), "bid_disclosure must be named or anonymous");
+    return { op, key: `${iid}:bid_disclosure`, label: `${name}: bids ${mode}`, args: { institution_id: iid, bid_disclosure: mode, reason }, reason };
+  }
   if (op === "institution.invite_admin") {
     const email = str(b.email).toLowerCase(), full = str(b.full_name);
     need(EMAIL.test(email) && email.length <= 254, "email is not valid");
