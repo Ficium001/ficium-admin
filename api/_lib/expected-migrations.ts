@@ -23,6 +23,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0016_support_cases", checksum: "b5412664089cffc1bb5c1967fbca7d14c03354ddfacc17ca3027b2b43bfb79c3" },
     { version: "0017_team_four_eyes", checksum: "94ba9969fc9f2398b0c7cfaa60e503414f1114dc604bcaaccd2955b9ebfa6774" },
     { version: "0018_relink_staff_to_keycloak", checksum: "98c9f226318114a53c4bea24961767f0624be32db04c845c6e51f3c8162173d3" },
+    { version: "0019_kyc_field_rules", checksum: "e7a60509aec4351701d3641f336248af9c0314530f59bc259347499f05dba3ca" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },

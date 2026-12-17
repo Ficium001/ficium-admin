@@ -16,7 +16,7 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./_lib/admin-db.js";
-import { CHECKS, MIN_REASON } from "./_lib/checks.js";
+import { RULES, MIN_REASON } from "./_lib/checks.js";
 import { isUuid } from "./_lib/offers.js";
 import { onlyOn } from "./_lib/site.js";
 import { makeHandler as makeReleasesHandler, live as liveReleases } from "./_lib/releases.js";
@@ -30,7 +30,7 @@ export type Deps = {
   kick: () => Promise<void>;
 };
 const live: Deps = { requireStaff: (h) => requireStaffIdentity(h), withAdmin, kick: kickDispatch };
-const KEYS = new Set<string>(CHECKS.map((c) => c.key));
+const KEYS = new Set<string>(RULES.map((c) => c.key));
 const view = async (q: Q) => (await q("select api.kyc_view() as v")).rows[0]?.v ?? null;
 
 export function makeHandler(deps: Deps) {
