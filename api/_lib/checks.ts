@@ -28,6 +28,30 @@ export const CHECKS = [
     confirms: "No burst of verification attempts from the same person or device." },
 ] as const;
 
+/**
+ * Field rules: which KYC fields the borrower must fill. Same policy, same
+ * switch, same four-eyes: "on" = mandatory, and making a field optional needs a
+ * second admin. Core identity (ID document, its type and number, date of birth,
+ * selfie) is never optional and is not listed. The borrower app reads these
+ * through public.kyc_form_requirements() and the server enforces them.
+ */
+export const FIELD_RULES = [
+  { key: "req_proof_of_address", name: "Proof of address upload", critical: false,
+    confirms: "The borrower uploads a utility bill, bank statement or official letter showing their address." },
+  { key: "req_address_line1",    name: "Address",                 critical: false,
+    confirms: "The borrower enters their street address." },
+  { key: "req_city",             name: "City",                    critical: false,
+    confirms: "The borrower enters their city." },
+  { key: "req_postal_code",      name: "Postal code",             critical: false,
+    confirms: "The borrower enters their postal code." },
+  { key: "req_permit",           name: "Permit upload",           critical: false,
+    confirms: "Work and student permit holders upload their permit." },
+] as const;
+
+export type Rule = { key: string; name: string; critical: boolean; confirms: string };
+export const RULES: readonly Rule[] = [...CHECKS, ...FIELD_RULES];
+export const isFieldRule = (key: string) => FIELD_RULES.some((f) => f.key === key);
+
 export type CheckKey = (typeof CHECKS)[number]["key"];
 export const CHECK_KEYS: readonly string[] = CHECKS.map((c) => c.key);
 export const isCheckKey = (k: unknown): k is CheckKey => typeof k === "string" && CHECK_KEYS.includes(k);

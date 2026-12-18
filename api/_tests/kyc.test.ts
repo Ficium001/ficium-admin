@@ -35,6 +35,18 @@ describe("/api/kyc on the admin DB", () => {
     expect(kick).toHaveBeenCalledOnce();
   });
 
+  it("making a KYC field optional is a four-eyes request too; making it required applies at once", async () => {
+    const db = fakeAdmin({ "api.kyc_view": VIEW }); const kick = vi.fn(async () => undefined); const r = res();
+    const field = { key: "req_proof_of_address", version: 1, reason: "UAT: proof of address not required for now" };
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, kick })(body({ ...field, value: false }), r);
+    expect(db.calls[0]).toEqual({ sql: expect.stringContaining("api.kyc_disable_request"), params: ["req_proof_of_address", 1, field.reason] });
+    expect(kick).not.toHaveBeenCalled();
+    const db2 = fakeAdmin({ "api.kyc_view": VIEW }); const r2 = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db2.withAdmin, kick })(body({ ...field, value: true }), r2);
+    expect(db2.calls[0]).toEqual({ sql: expect.stringContaining("api.kyc_set_check"), params: ["req_proof_of_address", 1, field.reason] });
+    expect(kick).toHaveBeenCalledOnce();
+  });
+
   const RID = "0193f7a0-0000-7000-8000-000000000001";
   it.each([
     [{ action: "approve", id: RID, version: 1, note: "confirmed outage" }, "api.kyc_disable_approve", [RID, 1, "confirmed outage"], true],
