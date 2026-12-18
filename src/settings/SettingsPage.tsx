@@ -141,6 +141,10 @@ function Edit({ setting: s, onCancel, onSaved }: { setting: Setting; onCancel: (
           <select value={raw} onChange={(e) => setRaw(e.target.value)}>
             <option value="true">On</option><option value="false">Off</option>
           </select>
+        ) : s.choices ? (
+          <select value={raw} onChange={(e) => setRaw(e.target.value)}>
+            {s.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
         ) : s.type === "string_list" ? (
           <textarea rows={8} value={raw} onChange={(e) => setRaw(e.target.value)} aria-describedby={`${s.key}-hint`} />
         ) : (
