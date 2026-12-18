@@ -34,7 +34,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 
 -- 1. The page shows the curated settings only; the bank-side ones are gone.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
-SELECT jsonb_array_length(api.settings_view()->'settings') = 14;
+SELECT jsonb_array_length(api.settings_view()->'settings') = 21;
 SELECT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(api.settings_view()->'settings') s WHERE s->>'key' LIKE 'platform.%' OR s->>'key' LIKE 'bid.%');
 SELECT (api.settings_view()->'can'->>'approve')::boolean;
 
@@ -102,6 +102,17 @@ COMMIT;
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r8', NULL, 't') IS NOT NULL;
 SELECT pg_temp.expect_error(format($$SELECT api.config_change_withdraw(%L, 1)$$, :'req3'), 'permission denied: config.change');
 SELECT (api.config_change_reject(:'req3', 1, 'too high for a pre-auth endpoint'))->>'status' = 'rejected';
+COMMIT;
+
+-- 6b. A fixed list of choices; retention never under 7, and lowering it needs approval.
+BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r9', NULL, 't') IS NOT NULL;
+SELECT pg_temp.expect_error($$SELECT api.config_set('app.fia_model', '"gpt-5"', 1, 'try another model')$$, 'one of the listed options');
+SELECT (api.config_set('app.fia_model', '"claude-haiku-5-5"', 1, 'cheaper model for UAT'))->>'version' = '2';
+SELECT pg_temp.expect_error($$SELECT api.config_set('compliance.account_closure_retention_years', '6', 1, 'shorter retention')$$, 'between 7 and 50');
+SELECT (api.config_set('compliance.account_closure_retention_years', '10', 1, 'keep records longer'))->>'version' = '2';
+SELECT pg_temp.expect_error($$SELECT api.config_set('compliance.account_closure_retention_years', '8', 2, 'back down a bit')$$, 'needs a second admin');
+SELECT pg_temp.expect_error($$SELECT api.config_set('kyc.upload_max_mb', '10', 1, 'bigger scans please')$$, 'needs a second admin');
+SELECT (api.config_set('kyc.upload_max_mb', '4', 1, 'smaller uploads'))->>'version' = '2';
 COMMIT;
 
 -- 7. The backend role has no table access.

@@ -4,7 +4,7 @@ export type Value = boolean | number | string | string[];
 export type Setting = {
   key: string; value: Value; type: "boolean" | "integer" | "string" | "string_list";
   label: string; group: string; unit: string | null; min: number | null; max: number | null;
-  safer: "lower" | "higher" | "true" | "false" | null; description: string;
+  safer: "lower" | "higher" | "true" | "false" | null; choices?: string[] | null; description: string;
   version: number; updated_at: string; updated_by: string | null;
 };
 export type Request = {
