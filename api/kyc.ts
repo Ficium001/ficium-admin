@@ -10,7 +10,8 @@
  * request, 72 h expiry, stale if the check changed). A change is pushed to the
  * App DB right after it commits (and retried hourly).
  *
- * This file also serves /api/kyc?module=releases (mobile app releases, _lib/releases.ts),
+ * This file also serves /api/kyc?module=products (product catalogue, _lib/catalog.ts),
+ * /api/kyc?module=releases (mobile app releases, _lib/releases.ts),
  * /api/kyc?module=marketplace (marketplace monitor, _lib/marketplace.ts) and
  * /api/kyc?module=settings (app settings, _lib/settings.ts): the Vercel plan allows 12
  * function files and this site has 12. The handlers share nothing but the file.
@@ -23,6 +24,7 @@ import { onlyOn } from "./_lib/site.js";
 import { makeHandler as makeReleasesHandler, live as liveReleases } from "./_lib/releases.js";
 import { makeHandler as makeMarketplaceHandler, live as liveMarketplace } from "./_lib/marketplace.js";
 import { makeHandler as makeSettingsHandler, live as liveSettings } from "./_lib/settings.js";
+import { makeHandler as makeCatalogHandler, live as liveCatalog } from "./_lib/catalog.js";
 import type { Req, Res } from "./_lib/http.js";
 
 
@@ -98,12 +100,13 @@ export function makeHandler(deps: Deps) {
   };
 }
 
-/** One function file, four modules: `?module=releases|marketplace|settings`, anything else is KYC. */
+/** One function file, five modules: `?module=releases|marketplace|settings|products`, anything else is KYC. */
 export function route(
   kyc: (req: Req, res: Res) => unknown,
   releases: (req: Req, res: Res) => unknown,
   marketplace: (req: Req, res: Res) => unknown = kyc,
   settings: (req: Req, res: Res) => unknown = kyc,
+  products: (req: Req, res: Res) => unknown = kyc,
 ) {
   return (req: Req, res: Res) => {
     const raw = req.query?.module;
@@ -111,6 +114,7 @@ export function route(
     return m === "releases" ? releases(req, res)
       : m === "marketplace" ? marketplace(req, res)
       : m === "settings" ? settings(req, res)
+      : m === "products" ? products(req, res)
       : kyc(req, res);
   };
 }
@@ -120,4 +124,5 @@ export default onlyOn("app", route(
   (req, res) => makeReleasesHandler(liveReleases())(req, res),
   (req, res) => makeMarketplaceHandler(liveMarketplace())(req as any, res),
   (req, res) => makeSettingsHandler(liveSettings())(req, res),
+  (req, res) => makeCatalogHandler(liveCatalog())(req, res),
 ));
