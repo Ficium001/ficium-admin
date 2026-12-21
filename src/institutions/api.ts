@@ -16,6 +16,7 @@ export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
     | "institution.set_bid_disclosure"
     | "institution.move_to_own_realm"
+    | "four_eyes.lock" | "four_eyes.unlock"
     | "institution.provision";   // shown here once decided (created on the Applications page)
   target_key: string; target_label: string;
   args: Record<string, unknown>; reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
@@ -33,7 +34,21 @@ async function call<T>(init?: RequestInit): Promise<T> {
 }
 const post = <T>(action: string, b: Record<string, unknown>) => call<T>({ method: "POST", body: JSON.stringify({ action, ...b }) });
 
+/** One of a bank's four-eyes controls, as portal-api reports it (db/109). */
+export type Control = {
+  category: string; label: string; screen: string; sort_order: number;
+  platform_locked: boolean; platform_reason: string | null;
+  ficium_locked: boolean; ficium_reason: string | null; ficium_locked_at: string | null;
+  enabled: boolean;
+};
+
 export const load = () => call<View>();
+export async function loadControls(institutionId: string): Promise<Control[]> {
+  const r = await apiFetch(`/api/institutions?view=controls&institution_id=${encodeURIComponent(institutionId)}`);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
+  return (body as { controls: Control[] }).controls;
+}
 export const ask = (b: Record<string, unknown>) => post("request", b);
 export type Invite = { email_sent: boolean } | { error: string };
 export const approve = (r: ChangeRequest, note: string) => post<{ invite?: Invite }>("approve", { id: r.id, version: r.version, note });

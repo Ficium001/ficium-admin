@@ -48,5 +48,6 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0017_relink_staff_to_keycloak", checksum: "ccae41a733de8edc828e9c264ecd9cd0dec729fba8162e7537c9d97c120db356" },
     { version: "0018_move_to_own_realm", checksum: "70155ebf4777eb0c7ddf695b3f16a9fb0389906f9cbf973a4e05536385316102" },
     { version: "0019_bid_disclosure", checksum: "f1ef2438c7362ed606d8a70dfc9b66d5436714239aff1638a36e9a65e20074d4" },
+    { version: "0020_four_eyes_locks", checksum: "a267f5eb9ac2ad282ab9d465e1bb2042b26d43ce6af153fb4b2ca321248aa3b3" },
   ],
 };

@@ -3,10 +3,13 @@
  *
  * GET  /api/institutions                     -> { institutions, catalog, requests }
  * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
+ * GET  /api/institutions?view=controls&institution_id=…  -> { controls }  (one bank's four-eyes
+ *                                               switches and who locked each, portal-api db/109)
  * POST /api/institutions { action, ... }
  *   request   { op, institution_id, institution_name, reason, module_code?, status?, plan_tier?, valid_to?,
- *               email?, full_name?, bid_disclosure? }   (email + full_name for institution.invite_admin;
- *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure)
+ *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
+ *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
+ *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
  *   withdraw  { id, version }
@@ -39,7 +42,8 @@ const live: Deps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
-  "institution.set_bid_disclosure", "institution.move_to_own_realm"]);
+  "institution.set_bid_disclosure", "institution.move_to_own_realm", "four_eyes.lock", "four_eyes.unlock"]);
+const CONTROL = /^[a-z_]+\.[a-z_]+$/;
 const DISCLOSURES = new Set(["named", "anonymous"]);
 // A bank's sign-in address part (ADR 0009); portal-api checks it again, with its reserved words.
 const SLUG = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
@@ -66,6 +70,13 @@ export function buildRequest(b: Record<string, unknown>) {
     const mode = str(b.bid_disclosure);
     need(DISCLOSURES.has(mode), "bid_disclosure must be named or anonymous");
     return { op, key: `${iid}:bid_disclosure`, label: `${name}: bids ${mode}`, args: { institution_id: iid, bid_disclosure: mode, reason }, reason };
+  }
+  if (op === "four_eyes.lock" || op === "four_eyes.unlock") {
+    const category = str(b.category);
+    need(CONTROL.test(category) && !category.startsWith("four_eyes."), "category must be a four-eyes control");
+    // One lock change per control at a time; the bank's other changes are not held up.
+    return { op, key: `${iid}:four_eyes:${category}`, label: `${name}: ${op === "four_eyes.lock" ? "lock" : "unlock"} ${category}`,
+      args: { institution_id: iid, category, reason }, reason };
   }
   if (op === "institution.move_to_own_realm") {
     const slug = str(b.portal_slug).toLowerCase();
@@ -102,11 +113,12 @@ export function makeHandler(deps: Deps) {
     const meta = requestMeta(req.headers);
     const actor = bearer(req.headers);
     const list = async (q: Q) => {
-      const [a, b] = await Promise.all([
+      const [a, b, c] = await Promise.all([
         q("select api.change_request_list(null, 'institution.') as v"),
         q("select api.change_request_list(null, 'entitlement.') as v"),
+        q("select api.change_request_list(null, 'four_eyes.') as v"),
       ]);
-      return [...(a.rows[0]?.v ?? []), ...(b.rows[0]?.v ?? [])]
+      return [...(a.rows[0]?.v ?? []), ...(b.rows[0]?.v ?? []), ...(c.rows[0]?.v ?? [])]
         .sort((x: any, y: any) => String(y.created_at).localeCompare(String(x.created_at)));
     };
 
@@ -117,6 +129,11 @@ export function makeHandler(deps: Deps) {
           await q("select api.require_permission('institutions.read')");
           return list(q);
         });
+        if (one(req.query?.view) === "controls") {
+          const iid = str(one(req.query?.institution_id));
+          need(UUID.test(iid), "institution_id is missing or not valid");
+          return res.status(200).json({ controls: await deps.portal("query", { op: "four_eyes.controls", args: { institution_id: iid } }, actor) });
+        }
         if (one(req.query?.view) === "groups") {
           return res.status(200).json({ groups: await deps.portal("query", { op: "groups.list", args: {} }, actor) });
         }

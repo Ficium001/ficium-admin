@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { claims } from "../auth/client";
-import { load, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module } from "./api";
+import { load, loadControls, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module, type Control } from "./api";
 import { slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
 import Decisions from "../shared/Decisions";
@@ -14,6 +14,8 @@ const describe = (r: ChangeRequest) =>
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
   : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
   : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
+  : r.op === "four_eyes.lock" ? `Lock four-eyes on: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
+  : r.op === "four_eyes.unlock" ? `Unlock four-eyes: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
 
 export default function InstitutionsPage() {
@@ -30,7 +32,11 @@ export default function InstitutionsPage() {
 
   const pending = view.requests.filter((r) => r.status === "pending");
   const decided = view.requests.filter((r) => r.status !== "pending").slice(0, 30);
-  const waitingFor = (key: string) => pending.some((r) => r.target_key === key || r.target_key.startsWith(`${key}:`));
+  // A pending lock change holds up only that control (its own row in Controls), not the bank.
+  const waitingFor = (key: string) => pending.some((r) => !r.op.startsWith("four_eyes.")
+    && (r.target_key === key || r.target_key.startsWith(`${key}:`)));
+  const lockWaiting = (iid: string) => new Set(pending.filter((r) => r.op.startsWith("four_eyes.")
+    && String(r.args.institution_id) === iid).map((r) => String(r.args.category)));
 
   return (
     <main className="shell">
@@ -58,7 +64,10 @@ export default function InstitutionsPage() {
                   </span>
                   <span aria-hidden>{open === i.institution_id ? "−" : "+"}</span>
                 </button>
-                {open === i.institution_id && <Detail inst={i} catalog={view.catalog} busy={waitingFor(i.institution_id)} onDone={refresh} />}
+                {open === i.institution_id && <>
+                  <Detail inst={i} catalog={view.catalog} busy={waitingFor(i.institution_id)} onDone={refresh} />
+                  <Controls inst={i} waiting={lockWaiting(i.institution_id)} onDone={refresh} />
+                </>}
               </li>
             ))}
           </ul>
@@ -214,5 +223,82 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
         <button type="submit" className="primary" disabled={busy || reason.trim().length < 10 || (kind === "admin" && (!email.includes("@") || fullName.trim().length < 2)) || (kind === "realm" && !slugOk(slug))}>{busy ? "Sending…" : "Send for approval"}</button>
       </div>
     </form>
+  );
+}
+
+
+/**
+ * A bank's four-eyes controls (portal-api db/109). The bank switches its own controls in
+ * its portal (Setup › Controls); here Ficium can lock one ON for this bank, so the bank
+ * cannot switch it off, or lift that lock. Platform locks apply to every bank and can't
+ * be changed here. Each lock or unlock is four-eyes, like every change on this page.
+ */
+function Controls({ inst, waiting, onDone }: { inst: Institution; waiting: Set<string>; onDone: () => void }) {
+  const [items, setItems] = useState<Control[] | null>(null);
+  const [err, setErr] = useState("");
+  const [form, setForm] = useState<{ c: Control; lock: boolean } | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reload = () => loadControls(inst.institution_id).then((x) => { setItems(x); setErr(""); }).catch((e) => setErr(e.message));
+  useEffect(() => { reload(); }, [inst.institution_id]);
+
+  const screens = [...new Set((items ?? []).map((c) => c.screen))];
+  const off = (items ?? []).filter((c) => !c.enabled).length;
+  return (
+    <div className="confirm">
+      <h2>Four-eyes controls</h2>
+      <p className="muted">{inst.name} switches these in its portal (Setup › Controls). Lock one on to hold this bank to it.
+        {items && ` ${items.length} controls · ${items.length - off} on · ${off} off.`}</p>
+      {err && <p className="err" role="alert">{err}</p>}
+      {!items && !err && <p className="muted">Loading controls…</p>}
+      {screens.map((screen) => (
+        <div key={screen}>
+          <p className="tag">{screen}</p>
+          <ul className="board">
+            {items!.filter((c) => c.screen === screen).map((c) => {
+              const state = c.platform_locked ? "Locked for every bank"
+                : c.ficium_locked ? `Locked on by Ficium: “${c.ficium_reason ?? ""}”`
+                : c.enabled ? "On (bank's choice)" : "Off (bank's choice)";
+              return (
+                <li key={c.category} className={`breaker ${c.enabled ? "on" : "off"}`}>
+                  <div className="text">
+                    <h2>{c.label}<span className="tag">{c.category}</span></h2>
+                    <p>{state}</p>
+                  </div>
+                  {!c.platform_locked && (waiting.has(c.category)
+                    ? <p className="hint">Waiting for a second approver.</p>
+                    : <div className="actions">
+                        <button className="ghost" onClick={() => { setForm({ c, lock: !c.ficium_locked }); setReason(""); }}>
+                          {c.ficium_locked ? "Ask to unlock" : "Ask to lock on"}
+                        </button>
+                      </div>)}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {form && (
+        <form className="confirm" onSubmit={async (e) => {
+          e.preventDefault(); setBusy(true); setErr("");
+          try {
+            await ask({ op: form.lock ? "four_eyes.lock" : "four_eyes.unlock", institution_id: inst.institution_id,
+              institution_name: inst.name, category: form.c.category, reason: reason.trim() });
+            setForm(null); setBusy(false); onDone(); reload();
+          } catch (x) { setErr((x as Error).message); setBusy(false); }
+        }}>
+          <p className="consequence">{form.lock
+            ? `Once approved, “${form.c.label}” is on for ${inst.name} and its admins can't switch it off. Any request they made to switch it off is withdrawn.`
+            : `Once approved, ${inst.name} can again choose for “${form.c.label}”. It stays on until its admins ask to switch it off, which their own second admin must approve.`}</p>
+          <label htmlFor="l-reason">Why? (the bank sees this)</label>
+          <textarea id="l-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <p className="hint">A second admin must approve this before it takes effect.</p>
+          <div className="actions">
+            <button type="button" className="ghost" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+            <button type="submit" className="primary" disabled={busy || reason.trim().length < 10}>{busy ? "Sending…" : "Send for approval"}</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
