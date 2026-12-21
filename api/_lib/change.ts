@@ -27,6 +27,10 @@ type Rule = ModelLike & {
   rule_id: string; institution_id: string | null; product_code: string | null; rate: string | null;
   effective_from: string; ended_on: string | null;
 };
+type Control = {
+  category: string; label: string; screen: string; platform_locked: boolean;
+  ficium_locked: boolean; ficium_reason: string | null; enabled: boolean;
+};
 type Application = {
   request_id: string; status: string; institution_name: string; contact_name: string; contact_email: string;
 };
@@ -84,6 +88,14 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
     case "institution.move_to_own_realm": {
       const i = await institution(portal, actor, String(args.institution_id));
       return { active_members: Number(i.active_members), keycloak_realm: i.keycloak_realm ?? null };
+    }
+    case "four_eyes.lock":
+    case "four_eyes.unlock": {
+      const all = (await portal("query", { op: "four_eyes.controls", args: { institution_id: args.institution_id } }, actor)) as Control[];
+      const c = all.find((x) => x.category === args.category);
+      if (!c) throw new ChangeError("That control was not found in the portal");
+      if (c.platform_locked) throw new ChangeError(`${c.label} is already locked on for every bank`);
+      return { label: c.label, screen: c.screen, ficium_locked: c.ficium_locked, enabled: c.enabled };
     }
     case "entitlement.set": {
       const i = await institution(portal, actor, String(args.institution_id));
@@ -145,6 +157,16 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Bank sees", before: s.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed",
           after: args.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed" },
         { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
+      ];
+    }
+    case "four_eyes.lock":
+    case "four_eyes.unlock": {
+      const state = (locked: unknown, on: unknown) => (locked ? "Locked on by Ficium" : `Bank's choice (now ${on ? "on" : "off"})`);
+      const lock = op === "four_eyes.lock";
+      return [
+        { field: "Control", before: null, after: `${String(s.label)} (${String(s.screen)})` },
+        { field: "Four-eyes", before: state(s.ficium_locked, s.enabled), after: lock ? "Locked on by Ficium" : "Bank's choice (stays on until the bank asks to switch it off)" },
+        ...(lock ? [{ field: "Effect", before: null, after: "Switched on now; any request by the bank to switch it off is withdrawn" }] : []),
       ];
     }
     case "entitlement.set": {
@@ -218,6 +240,8 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   if (op === "institution.move_to_own_realm" && before.keycloak_realm) {
     throw new ChangeError("This bank already has its own sign-in");
   }
+  if (op === "four_eyes.lock" && before.ficium_locked) throw new ChangeError("Ficium has already locked this control for this bank");
+  if (op === "four_eyes.unlock" && !before.ficium_locked) throw new ChangeError("This control isn't locked for this bank");
   const change: Change = { rows: rows(op, args, before), described: true };
   return { before, change };
 }
