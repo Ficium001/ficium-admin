@@ -5,6 +5,8 @@
  * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
  * GET  /api/institutions?view=controls&institution_id=…  -> { controls }  (one bank's four-eyes
  *                                               switches and who locked each, portal-api db/109)
+ * GET  /api/institutions?view=products&institution_id=…  -> { products }  (every product, and
+ *                                               whether this bank may bid on it)
  * GET  /api/institutions?view=countries      -> { countries, requests }  (yearly-cost wording per
  *                                               country, portal-api db/111)
  * POST /api/institutions { action, ... }
@@ -12,6 +14,7 @@
  *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
  *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
+ *             or { op: "institution.set_products", institution_id, institution_name, enable, disable, reason }
  *             or { op: "market.set", country, apr_label, apr_note, apr_method, reason }
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
@@ -45,7 +48,8 @@ const live: Deps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
-  "institution.set_bid_disclosure", "institution.move_to_own_realm", "four_eyes.lock", "four_eyes.unlock"]);
+  "institution.set_bid_disclosure", "institution.move_to_own_realm", "institution.set_products", "four_eyes.lock", "four_eyes.unlock"]);
+const PRODUCT = /^[a-z][a-z0-9_]{1,59}$/;
 const CONTROL = /^[a-z_]+\.[a-z_]+$/;
 const DISCLOSURES = new Set(["named", "anonymous"]);
 // A bank's sign-in address part (ADR 0009); portal-api checks it again, with its reserved words.
@@ -73,6 +77,12 @@ function buildMarket(b: Record<string, unknown>) {
     args: { country, apr_label: label, apr_note: text, apr_method: method, reason } };
 }
 
+/** Product codes, in a fixed order so the same choice always makes the same request. */
+function codes(v: unknown): string[] {
+  need(v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((c) => typeof c === "string" && PRODUCT.test(c))), "A product code is not valid");
+  return [...new Set((v ?? []) as string[])].sort();
+}
+
 /** Builds the exact args portal-api will receive; validated here AND by portal-api. */
 export function buildRequest(b: Record<string, unknown>) {
   const op = str(b.op), iid = str(b.institution_id), name = str(b.institution_name), reason = str(b.reason);
@@ -94,6 +104,13 @@ export function buildRequest(b: Record<string, unknown>) {
     // One lock change per control at a time; the bank's other changes are not held up.
     return { op, key: `${iid}:four_eyes:${category}`, label: `${name}: ${op === "four_eyes.lock" ? "lock" : "unlock"} ${category}`,
       args: { institution_id: iid, category, reason }, reason };
+  }
+  if (op === "institution.set_products") {
+    const enable = codes(b.enable), disable = codes(b.disable);
+    need(enable.length + disable.length > 0, "Choose at least one product to change");
+    need(!enable.some((c) => disable.includes(c)), "A product can't be switched on and off together");
+    const what = [enable.length && `${enable.length} on`, disable.length && `${disable.length} off`].filter(Boolean).join(", ");
+    return { op, key: `${iid}:products`, label: `${name}: ${what}`, args: { institution_id: iid, enable, disable, reason }, reason };
   }
   if (op === "institution.move_to_own_realm") {
     const slug = str(b.portal_slug).toLowerCase();
@@ -146,10 +163,12 @@ export function makeHandler(deps: Deps) {
           await q("select api.require_permission('institutions.read')");
           return list(q);
         });
-        if (one(req.query?.view) === "controls") {
+        const view = one(req.query?.view);
+        if (view === "controls" || view === "products") {
           const iid = str(one(req.query?.institution_id));
           need(UUID.test(iid), "institution_id is missing or not valid");
-          return res.status(200).json({ controls: await deps.portal("query", { op: "four_eyes.controls", args: { institution_id: iid } }, actor) });
+          const op = view === "controls" ? "four_eyes.controls" : "institution.products";
+          return res.status(200).json({ [view]: await deps.portal("query", { op, args: { institution_id: iid } }, actor) });
         }
         if (one(req.query?.view) === "countries") {
           const asked = await deps.withAdmin(staff, meta, async (q) =>
