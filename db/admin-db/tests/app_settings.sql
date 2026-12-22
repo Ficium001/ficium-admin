@@ -34,7 +34,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 
 -- 1. The page shows the curated settings only; the bank-side ones are gone.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
-SELECT jsonb_array_length(api.settings_view()->'settings') = 22;
+SELECT jsonb_array_length(api.settings_view()->'settings') = 27;
 SELECT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(api.settings_view()->'settings') s WHERE s->>'key' LIKE 'platform.%' OR s->>'key' LIKE 'bid.%');
 SELECT (api.settings_view()->'can'->>'approve')::boolean;
 

@@ -9,7 +9,7 @@ export type Group = { label: string; items: Item[] };
 export const APP_NAV: Group[] = [
   { label: "Customers", items: [{ key: "clients", label: "Borrowers" }, { key: "cases", label: "Complaints and cases" }, { key: "reviews", label: "KYC reviews" }, { key: "privacy", label: "Data protection" }] },
   { label: "Product", items: [{ key: "marketplace", label: "Marketplace" }, { key: "offers", label: "Offers" }, { key: "releases", label: "App releases" }] },
-  { label: "Setup", items: [{ key: "settings", label: "App settings" }, { key: "products", label: "Products" }, { key: "kyc", label: "KYC settings" }, { key: "team", label: "Team" }, { key: "credentials", label: "Keys and tokens" }] },
+  { label: "Setup", items: [{ key: "settings", label: "App settings" }, { key: "client-information", label: "Client information" }, { key: "products", label: "Products" }, { key: "kyc", label: "KYC settings" }, { key: "team", label: "Team" }, { key: "credentials", label: "Keys and tokens" }] },
   { label: "Monitoring", items: [{ key: "services", label: "Services" }, { key: "incidents", label: "Incidents" }, { key: "traffic", label: "API traffic" }, { key: "audit", label: "Audit" }] },
 ];
 
