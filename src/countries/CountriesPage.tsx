@@ -69,7 +69,7 @@ export default function CountriesPage() {
   );
 }
 
-export function CountryForm({ c, onCancel, onDone }: { c: Country; onCancel: () => void; onDone: () => void }) {
+function CountryForm({ c, onCancel, onDone }: { c: Country; onCancel: () => void; onDone: () => void }) {
   const [label, setLabel] = useState(c.apr_label);
   const [note, setNote] = useState(c.apr_note);
   const [method, setMethod] = useState(c.apr_method);
