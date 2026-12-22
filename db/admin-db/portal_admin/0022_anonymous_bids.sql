@@ -1,4 +1,4 @@
--- 0021_anonymous_bids.sql — one switch for every bank: may banks bid anonymously
+-- 0022_anonymous_bids.sql — one switch for every bank: may banks bid anonymously
 -- (KJ, 22 Dec 2026; portal-api db/113). Same four-eyes workflow and permissions as
 -- choosing one bank's mode: one admin asks, a different admin approves.
 SET LOCAL ROLE portal_admin_owner;
