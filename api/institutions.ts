@@ -5,11 +5,14 @@
  * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
  * GET  /api/institutions?view=controls&institution_id=…  -> { controls }  (one bank's four-eyes
  *                                               switches and who locked each, portal-api db/109)
+ * GET  /api/institutions?view=countries      -> { countries, requests }  (yearly-cost wording per
+ *                                               country, portal-api db/111)
  * POST /api/institutions { action, ... }
  *   request   { op, institution_id, institution_name, reason, module_code?, status?, plan_tier?, valid_to?,
  *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
  *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
+ *             or { op: "market.set", country, apr_label, apr_note, apr_method, reason }
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
  *   withdraw  { id, version }
@@ -57,9 +60,23 @@ class Bad extends Error {}
 const need = (ok: boolean, msg: string) => { if (!ok) throw new Bad(msg); };
 const version = (v: unknown) => { const n = Number(v); need(Number.isInteger(n) && n >= 1, "version is required"); return n; };
 
+/** One country's yearly-cost wording. No bank is involved, so it has its own shape. */
+function buildMarket(b: Record<string, unknown>) {
+  const country = str(b.country), label = str(b.apr_label), text = str(b.apr_note), method = str(b.apr_method), reason = str(b.reason);
+  const oneLine = (s: string) => !/\p{Cc}/u.test(s);
+  need(/^[A-Z]{2}$/.test(country), "country is missing or not valid");
+  need(label.length >= 2 && label.length <= 30 && oneLine(label), "Name: 2-30 characters, on one line");
+  need(text.length <= 300 && oneLine(text), "Explanation: at most 300 characters, on one line");
+  need(method === "nominal" || method === "effective", "Choose how it is worked out");
+  need(reason.length >= 10, "Give a reason of at least 10 characters");
+  return { op: "market.set", key: `market:${country}`, label: country, reason,
+    args: { country, apr_label: label, apr_note: text, apr_method: method, reason } };
+}
+
 /** Builds the exact args portal-api will receive; validated here AND by portal-api. */
 export function buildRequest(b: Record<string, unknown>) {
   const op = str(b.op), iid = str(b.institution_id), name = str(b.institution_name), reason = str(b.reason);
+  if (op === "market.set") return buildMarket(b);
   need(OPS.has(op), "Unknown change");
   need(UUID.test(iid), "institution_id is missing or not valid");
   need(name.length > 0 && name.length <= 200, "institution_name is required");
@@ -133,6 +150,11 @@ export function makeHandler(deps: Deps) {
           const iid = str(one(req.query?.institution_id));
           need(UUID.test(iid), "institution_id is missing or not valid");
           return res.status(200).json({ controls: await deps.portal("query", { op: "four_eyes.controls", args: { institution_id: iid } }, actor) });
+        }
+        if (one(req.query?.view) === "countries") {
+          const asked = await deps.withAdmin(staff, meta, async (q) =>
+            (await q("select api.change_request_list(null, 'market.') as v")).rows[0]?.v ?? []);
+          return res.status(200).json({ requests: asked, countries: await deps.portal("query", { op: "markets.list", args: {} }, actor) });
         }
         if (one(req.query?.view) === "groups") {
           return res.status(200).json({ groups: await deps.portal("query", { op: "groups.list", args: {} }, actor) });
