@@ -15,7 +15,7 @@ export const APP_NAV: Group[] = [
 
 export const PORTAL_NAV: Group[] = [
   { label: "Banks", items: [{ key: "applications", label: "Applications" }, { key: "institutions", label: "Banks" }, { key: "compliance", label: "Compliance" }, { key: "commission", label: "Commission" }] },
-  { label: "Setup", items: [{ key: "roles", label: "Roles" }, { key: "team", label: "Team" }, { key: "credentials", label: "Keys and tokens" }] },
+  { label: "Setup", items: [{ key: "countries", label: "Countries" }, { key: "roles", label: "Roles" }, { key: "team", label: "Team" }, { key: "credentials", label: "Keys and tokens" }] },
   { label: "Monitoring", items: [{ key: "services", label: "Services" }, { key: "incidents", label: "Incidents" }, { key: "traffic", label: "API traffic" }, { key: "audit", label: "Audit" }] },
 ];
 

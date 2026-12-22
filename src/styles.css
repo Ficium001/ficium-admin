@@ -388,3 +388,6 @@ details.history ul { margin: 10px 0 0; padding-left: 18px; color: var(--slate); 
 /* Checkbox rows in forms (required-document editor). */
 .confirm label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .confirm label.check input { width: auto; }
+
+/* One-line fields inside a change form match its text areas. */
+.confirm :is(input[type="text"], select) { font: inherit; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cdd2dd; border-radius: 8px; background: var(--surface); color: var(--ink); }

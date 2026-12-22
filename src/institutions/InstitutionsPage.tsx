@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { claims } from "../auth/client";
 import { load, loadControls, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module, type Control } from "./api";
-import { slugOk, suggestSlug } from "../shared/slug";
+import { bankHost, slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
 import Decisions from "../shared/Decisions";
 
@@ -9,6 +9,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 const describe = (r: ChangeRequest) =>
   r.op === "institution.provision" ? `Create ${r.target_label}`
+  : r.op === "market.set" ? `Yearly cost wording: ${r.target_label}`
   : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
@@ -135,7 +136,7 @@ function AnonymousBids({ on, waiting, onDone }: { on: boolean; waiting: boolean;
   );
 }
 
-function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone: (msg?: string) => void }) {
+export function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone: (msg?: string) => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -181,7 +182,7 @@ function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: M
   return (
     <div className="confirm">
       <p>{inst.legal_name} · {inst.institution_type} · {inst.country}{inst.primary_contact_email ? ` · ${inst.primary_contact_name ?? ""} <${inst.primary_contact_email}>` : ""}</p>
-      <p>{inst.keycloak_realm ? `Signs in at ${inst.portal_slug}.portal.ficium.net (own rules)` : "Signs in through Ficium's shared sign-in"}</p>
+      <p>{inst.keycloak_realm ? `Signs in at ${bankHost(String(inst.portal_slug))} (own rules)` : "Signs in through Ficium's shared sign-in"}</p>
       {inst.suspension_reason && <p className="consequence">Suspended: “{inst.suspension_reason}”</p>}
       <p><strong>Bids:</strong> {anonymous
         ? "anonymously. Borrowers see \"Anonymous institution\" until they accept; the bank sees anonymous borrowers."
@@ -247,7 +248,7 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
         <input id="a-name" maxLength={200} value={fullName} onChange={(e) => setFullName(e.target.value)} />
       </>}
       {kind === "realm" && <>
-        <p className="consequence">Once approved, {inst.name} gets its own sign-in at <b>{slug || "…"}.portal.ficium.net</b>, where its administrators set their own password, second-factor and timeout rules. Each of its {inst.active_members} active users is emailed to set a new password and second factor; their current sign-in stops working.</p>
+        <p className="consequence">Once approved, {inst.name} gets its own sign-in at <b>{slug ? bankHost(slug) : "…"}</b>, where its administrators set their own password, second-factor and timeout rules. Each of its {inst.active_members} active users is emailed to set a new password and second factor; their current sign-in stops working.</p>
         <label htmlFor="r-slug">Sign-in address</label>
         <input id="r-slug" maxLength={30} value={slug} onChange={(e) => setSlug(e.target.value.trim().toLowerCase())} />
         {slug && !slugOk(slug) && <p className="err">3-30 lowercase letters, digits or single hyphens, starting with a letter.</p>}

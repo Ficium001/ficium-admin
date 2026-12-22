@@ -40,6 +40,12 @@ type DocType = {
   applies_to: string[] | null; sort_order: number; retired_at: string | null;
 };
 
+type Country = { country: string; name: string; apr_label: string; apr_note: string; apr_method: string };
+/** Plain words for the two ways of working out a yearly cost. */
+const APR_METHOD: Record<string, string> = {
+  nominal: "Monthly cost × 12", effective: "Monthly cost, compounded",
+};
+
 export class ChangeError extends Error {}
 
 export const INSTITUTION_TYPE_LABEL: Record<string, string> = {
@@ -119,6 +125,12 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       if (!r) throw new ChangeError("That commission rule was not found in the portal");
       return { ...modelOf(r), effective_from: day(r.effective_from), ended_on: day(r.ended_on) };
     }
+    case "market.set": {
+      const all = (await portal("query", { op: "markets.list", args: {} }, actor)) as Country[];
+      const c = all.find((x) => x.country === args.country);
+      if (!c) throw new ChangeError("That country was not found in the portal");
+      return { name: c.name, apr_label: c.apr_label, apr_note: c.apr_note, apr_method: c.apr_method };
+    }
     case "doc_type.set": {
       const all = (await portal("query", { op: "doc_types.list", args: {} }, actor)) as DocType[];
       const t = all.find((x) => x.code === args.code);
@@ -146,7 +158,7 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [{ field: "Status", before: String(s.status), after: "Suspended" },
               { field: "Effect", before: null, after: "Its users can no longer sign in or bid" }];
     case "institution.move_to_own_realm":
-      return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}.portal.ficium.net (own rules)` },
+      return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}${process.env.BANK_HOST_SUFFIX || ".portal.ficium.net"} (own rules)` },
               { field: "Users", before: `${s.active_members} active`,
                 after: "Each emailed to set a new password and second factor; old sign-ins stop" }];
     case "institution.invite_admin":
@@ -205,6 +217,15 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [{ field: "Fee", before: describeModel(s as ModelLike), after: describeModel(s as ModelLike) },
               { field: "In force from", before: String(s.effective_from), after: String(s.effective_from) },
               { field: "Ends on", before: s.ended_on ? String(s.ended_on) : "Open", after: day(args.ended_on) }];
+    case "market.set":
+      return [
+        { field: "Country", before: null, after: String(s.name) },
+        { field: "Name clients see", before: String(s.apr_label), after: a("apr_label") },
+        { field: "Explanation", before: String(s.apr_note) || "None", after: a("apr_note") || "None" },
+        { field: "Worked out as", before: APR_METHOD[String(s.apr_method)] ?? String(s.apr_method),
+          after: APR_METHOD[String(args.apr_method)] ?? a("apr_method") },
+        { field: "Applies to", before: null, after: "Offers made or improved after approval. Existing offers keep their wording and figure" },
+      ];
     case "doc_type.set": {
       const had = s.exists === true;
       const status = (retired: unknown) => (retired ? "Retired" : "In use");
@@ -255,6 +276,9 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   }
   if (op === "institution.set_anonymous_bids" && before.anonymous_bids_allowed === args.allowed) {
     throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
+  }
+  if (op === "market.set" && ["apr_label", "apr_note", "apr_method"].every((k) => before[k] === args[k])) {
+    throw new ChangeError("Nothing would change");
   }
   if (op === "four_eyes.lock" && before.ficium_locked) throw new ChangeError("Ficium has already locked this control for this bank");
   if (op === "four_eyes.unlock" && !before.ficium_locked) throw new ChangeError("This control isn't locked for this bank");

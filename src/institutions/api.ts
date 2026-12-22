@@ -17,6 +17,7 @@ export type ChangeRequest = {
     | "institution.set_bid_disclosure" | "institution.set_anonymous_bids"
     | "institution.move_to_own_realm"
     | "four_eyes.lock" | "four_eyes.unlock"
+    | "market.set"
     | "institution.provision";   // shown here once decided (created on the Applications page)
   target_key: string; target_label: string;
   args: Record<string, unknown>; reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
@@ -49,6 +50,18 @@ export async function loadControls(institutionId: string): Promise<Control[]> {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
   return (body as { controls: Control[] }).controls;
+}
+/** A country's wording for the yearly cost of a loan, as portal-api reports it (db/111). */
+export type Country = {
+  country: string; name: string; currency: string; status: "live" | "draft";
+  apr_label: string; apr_note: string; apr_method: "nominal" | "effective";
+  updated_at: string; live_offers: number | string;
+};
+export async function loadCountries(): Promise<{ countries: Country[]; requests: ChangeRequest[] }> {
+  const r = await apiFetch("/api/institutions?view=countries");
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
+  return body as { countries: Country[]; requests: ChangeRequest[] };
 }
 export const ask = (b: Record<string, unknown>) => post("request", b);
 export type Invite = { email_sent: boolean } | { error: string };
