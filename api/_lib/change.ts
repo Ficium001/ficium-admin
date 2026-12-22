@@ -85,6 +85,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const i = await institution(portal, actor, String(args.institution_id));
       return { bid_disclosure: i.bid_disclosure ?? "named" };
     }
+    case "institution.set_anonymous_bids": {
+      const s = (await portal("query", { op: "marketplace.settings", args: {} }, actor)) as { anonymous_bids_allowed: boolean };
+      return { anonymous_bids_allowed: s.anonymous_bids_allowed };
+    }
     case "institution.move_to_own_realm": {
       const i = await institution(portal, actor, String(args.institution_id));
       return { active_members: Number(i.active_members), keycloak_realm: i.keycloak_realm ?? null };
@@ -157,6 +161,15 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Bank sees", before: s.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed",
           after: args.bid_disclosure === "anonymous" ? "Anonymous borrower" : "Borrower's identity, if the borrower agreed" },
         { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
+      ];
+    }
+    case "institution.set_anonymous_bids": {
+      const label = (on: unknown) => (on ? "On" : "Off");
+      const sees = (on: unknown) => (on ? "\"Anonymous institution\" for the banks set to bid anonymously" : "Every bank's name");
+      return [
+        { field: "Anonymous bids", before: label(s.anonymous_bids_allowed), after: label(args.allowed) },
+        { field: "Borrower sees", before: sees(s.anonymous_bids_allowed), after: sees(args.allowed) },
+        { field: "Applies to", before: null, after: "Bids placed after approval, by every bank (existing bids keep their mode)" },
       ];
     }
     case "four_eyes.lock":
@@ -239,6 +252,9 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   }
   if (op === "institution.move_to_own_realm" && before.keycloak_realm) {
     throw new ChangeError("This bank already has its own sign-in");
+  }
+  if (op === "institution.set_anonymous_bids" && before.anonymous_bids_allowed === args.allowed) {
+    throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
   }
   if (op === "four_eyes.lock" && before.ficium_locked) throw new ChangeError("Ficium has already locked this control for this bank");
   if (op === "four_eyes.unlock" && !before.ficium_locked) throw new ChangeError("This control isn't locked for this bank");

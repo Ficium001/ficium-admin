@@ -14,7 +14,7 @@ export type Institution = {
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
-    | "institution.set_bid_disclosure"
+    | "institution.set_bid_disclosure" | "institution.set_anonymous_bids"
     | "institution.move_to_own_realm"
     | "four_eyes.lock" | "four_eyes.unlock"
     | "institution.provision";   // shown here once decided (created on the Applications page)
@@ -24,7 +24,8 @@ export type ChangeRequest = {
   created_at: string; version: number;
   change?: { rows: ChangeRow[]; described?: boolean } | null;
 };
-export type View = { institutions: Institution[]; catalog: Module[]; requests: ChangeRequest[] };
+/** anonymous_bids: may banks bid anonymously at all; null while portal-api does not have the switch. */
+export type View = { institutions: Institution[]; catalog: Module[]; requests: ChangeRequest[]; anonymous_bids?: boolean | null };
 
 async function call<T>(init?: RequestInit): Promise<T> {
   const r = await apiFetch("/api/institutions", { ...init, headers: { "Content-Type": "application/json" } });

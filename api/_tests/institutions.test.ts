@@ -125,6 +125,32 @@ describe("/api/institutions (portal admin site)", () => {
     expect(r.args).toEqual({ institution_id: INST, bid_disclosure: "anonymous", reason: base.reason });
   });
 
+  it("set_anonymous_bids is one switch for every bank, shown to the approver", async () => {
+    expect(() => buildRequest({ op: "institution.set_anonymous_bids", allowed: "no", reason: base.reason })).toThrow("allowed");
+    expect(() => buildRequest({ op: "institution.set_anonymous_bids", allowed: false, reason: "short" })).toThrow("10 characters");
+    const db = fakeAdmin({ "api.change_request_create": { v: { id: REQ } } });
+    const p = fakePortal({ "marketplace.settings": { anonymous_bids_allowed: true } } as any, () => ({}));
+    const ask = async (allowed: boolean) => {
+      const r = res();
+      await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p })(
+        post({ action: "request", op: "institution.set_anonymous_bids", allowed, reason: base.reason }), r);
+      return r;
+    };
+    expect((await ask(true)).body.error).toContain("already on");
+    expect((await ask(false)).code).toBe(200);
+    const made = db.calls.find((c) => c.sql.includes("change_request_create"))!;
+    expect(made.params).toEqual(expect.arrayContaining(["every_bank:anonymous_bids", { anonymous_bids_allowed: true }]));
+    expect(JSON.stringify(made.params)).toContain('"before":"On","after":"Off"');
+  });
+
+  it("the page still loads against a portal-api without the switch", async () => {
+    const db = fakeAdmin({ "api.change_request_list": { v: [] } });
+    const p = vi.fn(async (_: string, body: any) => { if (body.op === "marketplace.settings") throw new PortalApiError(400, "unknown_op", "x"); return []; });
+    const r = res();
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p as any })({ method: "GET", headers: H }, r);
+    expect(r.code).toBe(200); expect(r.body.anonymous_bids).toBeNull();
+  });
+
   it("invite_admin needs an email and a name, and is stored as a four-eyes request", async () => {
     expect(() => buildRequest({ ...base, op: "institution.invite_admin", email: "x", full_name: "MCB Ops" })).toThrow("email");
     expect(() => buildRequest({ ...base, op: "institution.invite_admin", email: "ops@mcb.mu", full_name: "" })).toThrow("full_name");

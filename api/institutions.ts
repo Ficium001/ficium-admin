@@ -1,7 +1,9 @@
 /**
  * Portal admin site only. Banks: approval, suspension and module entitlements.
  *
- * GET  /api/institutions                     -> { institutions, catalog, requests }
+ * GET  /api/institutions                     -> { institutions, catalog, requests, anonymous_bids }
+ *                                               (anonymous_bids: the switch for every bank, portal-api
+ *                                               db/113; null while portal-api does not have it)
  * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
  * GET  /api/institutions?view=controls&institution_id=…  -> { controls }  (one bank's four-eyes
  *                                               switches and who locked each, portal-api db/109)
@@ -10,6 +12,7 @@
  *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
  *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
+ *   request   { op: "institution.set_anonymous_bids", allowed, reason }   every bank, no institution_id
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
  *   withdraw  { id, version }
@@ -59,6 +62,13 @@ const version = (v: unknown) => { const n = Number(v); need(Number.isInteger(n) 
 
 /** Builds the exact args portal-api will receive; validated here AND by portal-api. */
 export function buildRequest(b: Record<string, unknown>) {
+  if (b.op === "institution.set_anonymous_bids") {
+    const reason = str(b.reason);
+    need(typeof b.allowed === "boolean", "allowed must be true or false");
+    need(reason.length >= 10, "Give a reason of at least 10 characters");
+    return { op: "institution.set_anonymous_bids", key: "every_bank:anonymous_bids", reason,
+      label: `Every bank: anonymous bids ${b.allowed ? "on" : "off"}`, args: { allowed: b.allowed as boolean, reason } };
+  }
   const op = str(b.op), iid = str(b.institution_id), name = str(b.institution_name), reason = str(b.reason);
   need(OPS.has(op), "Unknown change");
   need(UUID.test(iid), "institution_id is missing or not valid");
@@ -137,11 +147,14 @@ export function makeHandler(deps: Deps) {
         if (one(req.query?.view) === "groups") {
           return res.status(200).json({ groups: await deps.portal("query", { op: "groups.list", args: {} }, actor) });
         }
-        const [institutions, catalog] = await Promise.all([
+        const [institutions, catalog, market] = await Promise.all([
           deps.portal("query", { op: "institutions.list", args: {} }, actor),
           deps.portal("query", { op: "entitlements.catalog", args: {} }, actor),
+          // An older portal-api answers "unknown op": the switch is hidden, the page still works.
+          deps.portal("query", { op: "marketplace.settings", args: {} }, actor).catch(() => null),
         ]);
-        return res.status(200).json({ institutions, catalog, requests });
+        const on = (market as { anonymous_bids_allowed?: unknown } | null)?.anonymous_bids_allowed;
+        return res.status(200).json({ institutions, catalog, requests, anonymous_bids: typeof on === "boolean" ? on : null });
       }
       if (req.method !== "POST") {
         res.setHeader("Allow", "GET, POST");
