@@ -7,6 +7,7 @@ import TeamPage from "./team/TeamPage";
 import CompliancePage from "./compliance/CompliancePage";
 import InstitutionsPage from "./institutions/InstitutionsPage";
 import ApplicationsPage from "./applications/ApplicationsPage";
+import CountriesPage from "./countries/CountriesPage";
 import RolesPage from "./roles/RolesPage";
 import AuditPage from "./audit/AuditPage";
 import CommissionPage from "./commission/CommissionPage";
@@ -48,6 +49,7 @@ function Admin() {
       <div className="layout-main">
       {section === "applications" ? <ApplicationsPage />
         : section === "institutions" ? <InstitutionsPage />
+        : section === "countries" ? <CountriesPage />
         : section === "roles" ? <RolesPage />
         : section === "audit" ? <AuditPage />
         : section === "compliance" ? <CompliancePage />

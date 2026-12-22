@@ -9,6 +9,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 const describe = (r: ChangeRequest) =>
   r.op === "institution.provision" ? `Create ${r.target_label}`
+  : r.op === "market.set" ? `Yearly cost wording: ${r.target_label}`
   : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
@@ -87,7 +88,7 @@ export default function InstitutionsPage() {
   );
 }
 
-function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone: (msg?: string) => void }) {
+export function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone: (msg?: string) => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

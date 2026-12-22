@@ -21,7 +21,7 @@ describe("admin menu", () => {
     expect(new Set(app).size).toBe(app.length);
     expect(new Set(portal).size).toBe(portal.length);
     expect([...app].sort()).toEqual(["audit", "cases", "clients", "credentials", "incidents", "kyc", "marketplace", "offers", "privacy", "products", "releases", "reviews", "services", "settings", "team", "traffic"]);
-    expect([...portal].sort()).toEqual(["applications", "audit", "commission", "compliance", "credentials", "incidents", "institutions", "roles", "services", "team", "traffic"]);
+    expect([...portal].sort()).toEqual(["applications", "audit", "commission", "compliance", "countries", "credentials", "incidents", "institutions", "roles", "services", "team", "traffic"]);
   });
 
   it("opens the page a bookmark names, and the first page for anything else, including another site's page", () => {
