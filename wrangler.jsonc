@@ -37,7 +37,8 @@
       "routes": [{ "pattern": "admin-portal-uat.ficium.net/*", "zone_name": "ficium.net" }],
       "vars": {
         "KC_ISSUER": "https://identity-uat.ficium.net/realms/ficium-staff",
-        "KC_CLIENT_ID": "ficium-admin-portal"
+        "KC_CLIENT_ID": "ficium-admin-portal",
+        "BANK_HOST_SUFFIX": ".portal-uat.ficium.net"
       }
     },
     "app-prd": {
@@ -53,7 +54,8 @@
       "routes": [{ "pattern": "admin-portal.ficium.net/*", "zone_name": "ficium.net" }],
       "vars": {
         "KC_ISSUER": "https://identity.ficium.net/realms/ficium-staff",
-        "KC_CLIENT_ID": "ficium-admin-portal"
+        "KC_CLIENT_ID": "ficium-admin-portal",
+        "BANK_HOST_SUFFIX": ".portal.ficium.net"
       }
     }
   }

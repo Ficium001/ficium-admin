@@ -142,7 +142,7 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [{ field: "Status", before: String(s.status), after: "Suspended" },
               { field: "Effect", before: null, after: "Its users can no longer sign in or bid" }];
     case "institution.move_to_own_realm":
-      return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}.portal.ficium.net (own rules)` },
+      return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}${process.env.BANK_HOST_SUFFIX || ".portal.ficium.net"} (own rules)` },
               { field: "Users", before: `${s.active_members} active`,
                 after: "Each emailed to set a new password and second factor; old sign-ins stop" }];
     case "institution.invite_admin":
