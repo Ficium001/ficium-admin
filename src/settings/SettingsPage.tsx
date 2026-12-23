@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { load, save, decide, loosens, type State, type Setting, type Value, type Request } from "./api";
-
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const show = (s: Pick<Setting, "type" | "unit">, v: Value) =>
-  s.type === "boolean" ? (v ? "On" : "Off")
-  : s.type === "string_list" ? (v as string[]).join(", ")
-  : `${v}${s.unit ? ` ${s.unit}` : ""}`;
+import { load, save, loosens, CLIENT_INFORMATION, type State, type Setting, type Value } from "./api";
+import { fmt, show, Waiting } from "./Waiting";
 
 /**
  * App settings that change how the borrower app behaves. Making the app safer
@@ -24,7 +19,7 @@ export default function SettingsPage() {
   if (error && !state) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
   if (!state) return <main className="shell"><p className="muted">Loading app settings…</p></main>;
 
-  const groups = [...new Set(state.settings.map((s) => s.group))];
+  const groups = [...new Set(state.settings.map((s) => s.group))].filter((g) => g !== CLIENT_INFORMATION);
   const waiting = (key: string) => state.requests.find((r) => r.key === key && r.status === "pending");
   const byKey = (key: string) => state.settings.find((s) => s.key === key);
   const closed = state.requests.filter((r) => r.status !== "pending");
@@ -165,39 +160,6 @@ function Edit({ setting: s, onCancel, onSaved }: { setting: Setting; onCancel: (
           {busy ? "Saving…" : needsApproval ? "Ask for approval" : "Save"}
         </button>
       </div>
-    </div>
-  );
-}
-
-function Waiting({ setting: s, req, canApprove, onDone }: {
-  setting: Setting; req: Request; canApprove: boolean; onDone: (s: State) => void;
-}) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const act = async (op: "approve" | "reject" | "withdraw") => {
-    setBusy(true); setError("");
-    try { onDone(await decide(op, req, note.trim() || undefined)); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="confirm">
-      <p className="consequence">{req.mine ? "You asked" : `${req.maker} asked`} to change this to{" "}
-        <strong>{show(s, req.new_value)}</strong>: “{req.reason}”. It stays at {show(s, s.value)} until a different admin approves
-        (expires {fmt(req.expires_at)}).</p>
-      {error && <p className="fatal" role="alert">{error}</p>}
-      {req.mine ? (
-        <div className="actions"><button onClick={() => act("withdraw")} disabled={busy}>Withdraw</button></div>
-      ) : canApprove ? (
-        <>
-          <label>Note (needed to reject)<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-          <div className="actions">
-            <button onClick={() => act("reject")} disabled={busy || note.trim().length < MIN_REASON}>Reject</button>
-            <button className="primary" onClick={() => act("approve")} disabled={busy}>Approve</button>
-          </div>
-        </>
-      ) : <p className="muted">Waiting for an admin who can approve settings changes.</p>}
     </div>
   );
 }

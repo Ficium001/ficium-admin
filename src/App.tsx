@@ -20,6 +20,7 @@ import IncidentsPage from "./incidents/IncidentsPage";
 import DataProtectionPage from "./data-protection/DataProtectionPage";
 import CredentialsPage from "./credentials/CredentialsPage";
 import SettingsPage from "./settings/SettingsPage";
+import ClientInformationPage from "./client-information/ClientInformationPage";
 import ProductsPage from "./catalog/ProductsPage";
 import Gate from "./auth/Gate";
 import { SITE, SITE_NAME } from "./site";
@@ -63,6 +64,7 @@ function Admin() {
         : section === "privacy" ? <DataProtectionPage />
         : section === "credentials" ? <CredentialsPage />
         : section === "settings" ? <SettingsPage />
+        : section === "client-information" ? <ClientInformationPage />
         : section === "products" ? <ProductsPage />
         : section === "traffic" ? <ApiTrafficPage />
         : section === "team" ? <TeamPage />

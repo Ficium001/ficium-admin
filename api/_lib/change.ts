@@ -94,6 +94,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const i = await institution(portal, actor, String(args.institution_id));
       return { bid_disclosure: i.bid_disclosure ?? "named" };
     }
+    case "institution.set_anonymous_bids": {
+      const s = (await portal("query", { op: "marketplace.settings", args: {} }, actor)) as { anonymous_bids_allowed: boolean };
+      return { anonymous_bids_allowed: s.anonymous_bids_allowed };
+    }
     case "institution.set_products": {
       const all = (await portal("query", { op: "institution.products", args: { institution_id: args.institution_id } }, actor)) as Product[];
       return { products: productCodes(args).map((code) => {
@@ -190,6 +194,15 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
       ];
     }
+    case "institution.set_anonymous_bids": {
+      const label = (on: unknown) => (on ? "On" : "Off");
+      const sees = (on: unknown) => (on ? "\"Anonymous institution\" for the banks set to bid anonymously" : "Every bank's name");
+      return [
+        { field: "Anonymous bids", before: label(s.anonymous_bids_allowed), after: label(args.allowed) },
+        { field: "Borrower sees", before: sees(s.anonymous_bids_allowed), after: sees(args.allowed) },
+        { field: "Applies to", before: null, after: "Bids placed after approval, by every bank (existing bids keep their mode)" },
+      ];
+    }
     case "four_eyes.lock":
     case "four_eyes.unlock": {
       const state = (locked: unknown, on: unknown) => (locked ? "Locked on by Ficium" : `Bank's choice (now ${on ? "on" : "off"})`);
@@ -279,6 +292,9 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   }
   if (op === "institution.move_to_own_realm" && before.keycloak_realm) {
     throw new ChangeError("This bank already has its own sign-in");
+  }
+  if (op === "institution.set_anonymous_bids" && before.anonymous_bids_allowed === args.allowed) {
+    throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
   }
   if (op === "market.set" && ["apr_label", "apr_note", "apr_method"].every((k) => before[k] === args[k])) {
     throw new ChangeError("Nothing would change");

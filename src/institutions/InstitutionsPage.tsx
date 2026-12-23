@@ -15,6 +15,7 @@ const describe = (r: ChangeRequest) =>
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
   : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
+  : r.op === "institution.set_anonymous_bids" ? `Switch anonymous bids ${r.args.allowed ? "on" : "off"} for every bank`
   : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
   : r.op === "institution.set_products" ? `Products for ${r.target_label}`
   : r.op === "four_eyes.lock" ? `Lock four-eyes on: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
@@ -54,6 +55,10 @@ export default function InstitutionsPage() {
         </section>
       )}
 
+      {typeof view.anonymous_bids === "boolean" && (
+        <AnonymousBids on={view.anonymous_bids} waiting={pending.some((r) => r.op === "institution.set_anonymous_bids")} onDone={refresh} />
+      )}
+
       <section className="history">
         <h2>All banks</h2>
         {view.institutions.length === 0 ? <p className="muted empty">No banks yet.</p> : (
@@ -63,7 +68,7 @@ export default function InstitutionsPage() {
                 <button className="row-btn" aria-expanded={open === i.institution_id} onClick={() => setOpen(open === i.institution_id ? null : i.institution_id)}>
                   <span className="text">
                     <strong>{i.name}</strong>
-                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s){i.products_on == null ? "" : ` · ${i.products_on || "no"} product${i.products_on === 1 ? "" : "s"}`} · bids {i.bid_disclosure === "anonymous" ? "anonymously" : "named"}</span>
+                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s){i.products_on == null ? "" : ` · ${i.products_on || "no"} product${i.products_on === 1 ? "" : "s"}`} · bids {i.bid_disclosure !== "anonymous" ? "named" : view.anonymous_bids === false ? "named (anonymous bids are off)" : "anonymously"}</span>
                   </span>
                   <span aria-hidden>{open === i.institution_id ? "−" : "+"}</span>
                 </button>
@@ -88,6 +93,49 @@ export default function InstitutionsPage() {
           }))} />
       </section>
     </main>
+  );
+}
+
+/** One switch for every bank (portal-api db/113). Off: new bids carry the bank's name, whatever its own mode is. */
+function AnonymousBids({ on, waiting, onDone }: { on: boolean; waiting: boolean; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <section className="history">
+      <h2>Bank anonymity</h2>
+      <ul className="board"><li className={`breaker ${on ? "on" : "off"}`}>
+        <div className="row">
+          <div className="text">
+            <h2>Anonymous bids: {on ? "On" : "Off"}</h2>
+            <p>{on ? "Each bank bids the way it is set below: with its name or anonymously."
+              : "Every bank bids with its name. The choice made for each bank is kept and comes back when this is on."}</p>
+          </div>
+          {!asking && !waiting && <button className="ghost" onClick={() => setAsking(true)}>{on ? "Ask to switch off" : "Ask to switch on"}</button>}
+        </div>
+        {waiting && <p className="hint">A change is waiting for a second admin.</p>}
+        {asking && (
+          <form className="confirm" onSubmit={async (e) => {
+            e.preventDefault(); setBusy(true); setErr("");
+            try {
+              await ask({ op: "institution.set_anonymous_bids", allowed: !on, reason: reason.trim() });
+              setAsking(false); setReason(""); onDone();
+            } catch (x) { setErr((x as Error).message); }
+            setBusy(false);
+          }}>
+            <p className="consequence">{on ? "Once approved, clients see the name of every bank on new bids." : "Once approved, banks set to anonymous show \"Anonymous institution\" on new bids."} Bids already placed don't change.</p>
+            <label htmlFor="anon-reason">Why?</label>
+            <textarea id="anon-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+            {err && <p className="err" role="alert">{err}</p>}
+            <div className="actions">
+              <button type="button" className="ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy || reason.trim().length < 10}>{busy ? "Sending…" : "Send for approval"}</button>
+            </div>
+          </form>
+        )}
+      </li></ul>
+    </section>
   );
 }
 

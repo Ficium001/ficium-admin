@@ -4,7 +4,7 @@ export type Value = boolean | number | string | string[];
 export type Setting = {
   key: string; value: Value; type: "boolean" | "integer" | "string" | "string_list";
   label: string; group: string; unit: string | null; min: number | null; max: number | null;
-  safer: "lower" | "higher" | "true" | "false" | null; choices?: string[] | null; description: string;
+  safer: "lower" | "higher" | "true" | "false" | "first" | null; choices?: string[] | null; description: string;
   version: number; updated_at: string; updated_by: string | null;
 };
 export type Request = {
@@ -27,6 +27,9 @@ async function call(init?: RequestInit): Promise<State> {
 }
 const post = (b: Record<string, unknown>) => call({ method: "POST", body: JSON.stringify(b) });
 
+/** Settings with a page of their own, not listed under App settings. */
+export const CLIENT_INFORMATION = "Client information";
+
 export const load = () => call();
 /** Moving a setting away from its safe side needs a second admin. */
 export function loosens(s: Setting, v: Value): boolean {
@@ -34,6 +37,8 @@ export function loosens(s: Setting, v: Value): boolean {
   if (s.safer === "higher") return Number(v) < Number(s.value);
   if (s.safer === "true") return v === false && s.value === true;
   if (s.safer === "false") return v === true && s.value === false;
+  // The list runs from safest to least safe.
+  if (s.safer === "first") return (s.choices ?? []).indexOf(String(v)) > (s.choices ?? []).indexOf(String(s.value));
   return false;
 }
 export const save = (s: Setting, value: Value, reason: string) =>
