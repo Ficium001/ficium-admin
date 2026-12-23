@@ -6,22 +6,59 @@
  * approves it, and only then does it reach the apps. The admin database
  * enforces that; the page only shows what a change would do before it is asked.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
 import ChangeTable from "../shared/ChangeTable";
-import { load, request, decide, type Loaded, type Platform, type Policy, type Request, type State, type Terms, type Usage } from "./api";
+import { when as fmt } from "../shared/Decide";
+import History from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Fold, Pending, WaitingNote, useTab } from "../ui/Page";
+import { load, request, type Loaded, type Platform, type Policy, type Terms, type Usage } from "./api";
+import { NAME, STORE, impact, people, termsRows } from "./terms";
 import { blockedBy, compareVersions, isVersion, statusOf, type VersionStatus } from "./versions";
 
-const NAME: Record<Platform, string> = { ios: "iPhone (App Store)", android: "Android (Google Play)" };
-const STORE: Record<Platform, string> = { ios: "App Store", android: "Google Play" };
 const LINK_EXAMPLE: Record<Platform, string> = {
   ios: "https://apps.apple.com/app/id1234567890",
   android: "https://play.google.com/store/apps/details?id=net.ficium.app",
 };
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const people = (n: number) => `${n.toLocaleString("en-GB")} borrower${n === 1 ? "" : "s"}`;
-
 const KIND: Record<string, string> = { error: "Uncaught error", rejection: "Failed background task", render: "Screen failed to draw" };
+
+/** The page for App releases: the policy for each store, the errors the apps report, and past requests. */
+export default function ReleasesPage() {
+  const { data: state, setData, error, reload } = useLoad(load);
+  if (!state) return <Pending id="releases" error={error} retry={reload} />;
+  // A change answers with the fresh policy and requests; usage is kept from the last full load.
+  return <ReleasesView state={state} onRequest={async (platform, terms, reason) => setData({ ...state, ...(await request(platform, terms, reason)) })} />;
+}
+
+/** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
+export function ReleasesView({ state, onRequest, initialEditing = null, tab: asked }: {
+  state: Loaded; tab?: string; initialEditing?: Platform | null;
+  onRequest: (platform: Platform, terms: Terms, reason: string) => Promise<void>;
+}) {
+  const here = useTab("releases");
+  const tab = asked ?? here;
+  const [editing, setEditing] = useState<Platform | null>(initialEditing);
+  return (
+    <Page id="releases" tab={tab}>
+      {tab === "versions" && <>
+        {state.usage_error && <p className="status warn" role="status"><strong>Usage numbers are missing.</strong> {state.usage_error}. The policy below is still correct.</p>}
+        <p className="muted" style={{ marginBottom: 12 }}>Anything older than the minimum shows “Update Ficium to continue” and can't be used until it is updated.</p>
+        {state.policy.map((p) => (
+          <Store key={p.platform} policy={p} usage={state.usage} canRequest={state.can_request}
+            waitingId={state.requests.find((r) => r.platform === p.platform && r.status === "pending")?.id}
+            editing={editing === p.platform} lockedOut={editing !== null && editing !== p.platform} onEdit={(on) => setEditing(on ? p.platform : null)}
+            onRequest={async (terms, reason) => { await onRequest(p.platform, terms, reason); setEditing(null); }} />
+        ))}
+      </>}
+      {tab === "errors" && <Errors state={state} />}
+      {tab === "history" && <History id="releases-history" items={state.requests.filter((r) => r.status !== "pending").map((r) => ({
+        id: r.id, title: NAME[r.platform], outcome: r.status, by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at, reason: r.reason, note: r.decision_note,
+        body: <ChangeTable r={{ change: { rows: termsRows(r.before, r) } }} decided hint={null} /> }))} />}
+    </Page>
+  );
+}
 
 const STATUS_LABEL: Record<VersionStatus, { text: string; pill: string }> = {
   blocked: { text: "Blocked: must update", pill: "danger" },
@@ -30,194 +67,70 @@ const STATUS_LABEL: Record<VersionStatus, { text: string; pill: string }> = {
   ahead: { text: "Newer than recorded", pill: "warn" },
 };
 
-/** What raising (or lowering) the minimum does to people, in one sentence. Null when the minimum does not move. */
-function impact(platform: Platform, from: string, to: string, usage: Usage | null): string | null {
-  if (!isVersion(to) || compareVersions(to, from) === 0) return null;
-  if (compareVersions(to, from) < 0) return `Versions from ${to} up will be allowed to run again.`;
-  if (!usage) return `Everyone on a version older than ${to} will be blocked until they update. Usage numbers are unavailable, so how many is unknown.`;
-  const { blocked, active } = blockedBy(to, platform, usage.versions);
-  if (active === 0) return `Everyone on a version older than ${to} will be blocked until they update. No one has used this app in the last 30 days.`;
-  return `This blocks ${people(blocked)} of the ${active.toLocaleString("en-GB")} active on ${STORE[platform]} in the last 30 days, until they update to ${to} or newer.`;
-}
-
-const termsRows = (before: Terms, after: Terms) => [
-  { field: "Latest version in the store", before: before.latest_version, after: after.latest_version },
-  { field: "Minimum version allowed", before: before.min_version, after: after.min_version },
-  { field: "Store link", before: before.store_url || "Not set", after: after.store_url || "Not set" },
-];
-
-export default function ReleasesPage() {
-  const [state, setState] = useState<Loaded | null>(null);
-  const [error, setError] = useState("");
-
-  const refresh = () => load().then((s) => { setState(s); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !state) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell"><p className="muted">Loading app releases…</p></main>;
-
-  // A change answers with the fresh policy and requests; usage is kept from the last full load.
-  const apply = (next: State) => setState({ ...state, ...next });
-  return (
-    <ReleasesView state={state}
-      onRequest={async (platform, terms, reason) => apply(await request(platform, terms, reason))}
-      onDecide={async (op, r, note) => { apply(await decide(op, r, note)); if (op === "approve") refresh(); }} />
-  );
-}
-
-/** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
-export function ReleasesView({ state, onRequest, onDecide, initialEditing = null }: {
-  state: Loaded;
-  onRequest: (platform: Platform, terms: Terms, reason: string) => Promise<void>;
-  onDecide: (op: "approve" | "reject" | "withdraw", r: Request, note?: string) => Promise<void>;
-  initialEditing?: Platform | null;
-}) {
-  const [editing, setEditing] = useState<Platform | null>(initialEditing);
-  const closed = state.requests.filter((r) => r.status !== "pending");
-
-  return (
-    <main className="shell">
-      <header className="top">
-        <h1>App releases</h1>
-        <p className="who">Signed in as {state.actor}</p>
-      </header>
-      <p className="lead">
-        The phone apps carry their screens inside the installed app, so older versions stay in use after a new one
-        ships. Record here which version is live in each store, and set the lowest version allowed to run. Anything
-        older shows “Update Ficium to continue” and cannot be used until it is updated.
-      </p>
-
-      {state.usage_error && (
-        <section className="status warn" role="status">
-          <p><strong>Usage numbers are missing.</strong> {state.usage_error}. The policy below is still correct.</p>
-        </section>
-      )}
-
-      {state.policy.map((p) => {
-        const pending = state.requests.find((r) => r.platform === p.platform && r.status === "pending");
-        return (
-          <PlatformPanel key={p.platform} policy={p} usage={state.usage} pending={pending}
-            canRequest={state.can_request} canApprove={state.can_approve}
-            editing={editing === p.platform} lockedOut={editing !== null && editing !== p.platform}
-            onEdit={(on) => setEditing(on ? p.platform : null)}
-            onRequest={async (terms, reason) => { await onRequest(p.platform, terms, reason); setEditing(null); }}
-            onDecide={onDecide} />
-        );
-      })}
-
-      <section className="history">
-        <h2>Past requests</h2>
-        {closed.length === 0
-          ? <p className="muted">None yet. Every request and decision made here is kept, with who made it and why.</p>
-          : <ol>{closed.map((r) => (
-              <li key={r.id}>
-                <p><strong>{NAME[r.platform]}</strong>: {r.status}{r.checker ? ` by ${r.checker}` : ""} · asked by {r.maker}</p>
-                <ChangeTable r={{ change: { rows: termsRows(r.before, r) } }} decided hint={null} />
-                <p className="reason">“{r.reason}”</p>
-                {r.decision_note && <p className="muted">{r.decision_note}</p>}
-                <time dateTime={r.decided_at ?? r.created_at}>{fmt(r.decided_at ?? r.created_at)}</time>
-              </li>))}
-            </ol>}
-      </section>
-    </main>
-  );
-}
-
-function PlatformPanel({ policy, usage, pending, canRequest, canApprove, editing, lockedOut, onEdit, onRequest, onDecide }: {
-  policy: Policy; usage: Usage | null; pending: Request | undefined; canRequest: boolean; canApprove: boolean;
+function Store({ policy, usage, waitingId, canRequest, editing, lockedOut, onEdit, onRequest }: {
+  policy: Policy; usage: Usage | null; waitingId: string | undefined; canRequest: boolean;
   editing: boolean; lockedOut: boolean; onEdit: (on: boolean) => void;
   onRequest: (terms: Terms, reason: string) => Promise<void>;
-  onDecide: (op: "approve" | "reject" | "withdraw", r: Request, note?: string) => Promise<void>;
 }) {
   const platform = policy.platform;
   const rows = (usage?.versions ?? []).filter((u) => u.platform === platform);
   const inApp = usage?.policy.find((x) => x.platform === platform)?.version;
   const delivered = inApp === undefined ? null : inApp >= policy.version;
-  const errors = (usage?.errors ?? []).filter((e) => e.platform === platform);
   const total7 = rows.reduce((n, u) => n + u.active_7d, 0), total30 = rows.reduce((n, u) => n + u.active_30d, 0);
   const { blocked } = blockedBy(policy.min_version, platform, rows);
-
+  const word = (v: string) => STATUS_LABEL[statusOf(v, policy)];
   return (
-    <section className="panel" aria-labelledby={`rel-${platform}`}>
-      <div className="meta">
-        <h2 id={`rel-${platform}`}>{NAME[platform]}</h2>
-        {delivered === null
-          ? <span className="pill">Delivery to the apps unknown</span>
-          : delivered
-            ? <span className="pill ok">In force in the apps</span>
-            : <span className="pill warn">Approved, not yet delivered to the apps (retried hourly)</span>}
+    <Fold title={NAME[platform]} note={delivered === null ? "Delivery to the apps unknown" : delivered ? "In force in the apps" : "Approved, not yet delivered to the apps (retried hourly)"}>
+      <div className="stack">
+        <Facts rows={[
+          ["Latest version in the store", policy.latest_version], ["Minimum version allowed", policy.min_version],
+          ["Store link", policy.store_url ? <a href={policy.store_url} target="_blank" rel="noreferrer noopener">{policy.store_url}</a> : "Not set: the update screen shows no button"],
+          ["Last changed", policy.version === 0 ? "Never (starting values)" : <>{fmt(policy.updated_at)}{policy.updated_by ? `, approved by ${policy.updated_by}` : ""}</>],
+        ]} />
+        {waitingId ? <WaitingNote id={waitingId} />
+          : editing ? <Ask policy={policy} usage={usage} onCancel={() => onEdit(false)} onSave={onRequest} />
+          : canRequest ? <div className="actions left"><button type="button" className="ghost" disabled={lockedOut} onClick={() => onEdit(true)}>Change the policy</button></div>
+          : <p className="hint">You can see this page but not ask for changes.</p>}
+        {usage === null ? <p className="muted">Versions in use: unavailable.</p>
+          : rows.length === 0 ? <p className="muted">No borrower has used this app in the last 30 days.</p> : <>
+            <List id={`versions-${platform}`} label={`Versions in use, ${NAME[platform]}`} items={rows} rowKey={(u) => u.app_version} empty="None."
+              filters={[{ key: "state", label: "Under this policy", options: optionsFrom(rows, (u) => word(u.app_version).text), test: (u, v) => word(u.app_version).text === v }]}
+              columns={[
+                { key: "version", label: "Version", sort: (u) => u.app_version, cell: (u) => <strong>{u.app_version}</strong> },
+                { key: "d7", label: "Active, 7 days", num: true, sort: (u) => u.active_7d, cell: (u) => u.active_7d.toLocaleString("en-GB") },
+                { key: "d30", label: "Active, 30 days", num: true, sort: (u) => u.active_30d, cell: (u) => u.active_30d.toLocaleString("en-GB") },
+                { key: "state", label: "Under this policy", sort: (u) => word(u.app_version).text, cell: (u) => <span className={`pill ${word(u.app_version).pill}`}>{word(u.app_version).text}</span> },
+              ]} />
+            <p className="hint">All versions: {total7.toLocaleString("en-GB")} active in 7 days, {total30.toLocaleString("en-GB")} in 30. {blocked > 0 ? `${people(blocked)} blocked now` : "No one is blocked"}. Signed-in borrowers only, counted once by the version they last used. As of {fmt(usage.generated_at)}.</p>
+          </>}
       </div>
+    </Fold>
+  );
+}
 
-      <table className="table">
-        <tbody>
-          <tr><th scope="row">Latest version in the store</th><td>{policy.latest_version}</td></tr>
-          <tr><th scope="row">Minimum version allowed</th><td>{policy.min_version}</td></tr>
-          <tr><th scope="row">Store link</th><td>{policy.store_url
-            ? <a href={policy.store_url} target="_blank" rel="noreferrer noopener">{policy.store_url}</a>
-            : <span className="muted">Not set: the update screen shows no button, only “find it in your app store”</span>}</td></tr>
-          <tr><th scope="row">Last changed</th><td>{policy.version === 0
-            ? <span className="muted">Never (starting values)</span>
-            : <>{fmt(policy.updated_at)}{policy.updated_by ? `, approved by ${policy.updated_by}` : ""}</>}</td></tr>
-        </tbody>
-      </table>
-
-      <h3 className="sr-only">Versions in use</h3>
-      {usage === null
-        ? <p className="muted">Versions in use: unavailable.</p>
-        : rows.length === 0
-          ? <p className="muted">No borrower has used this app in the last 30 days.</p>
-          : <>
-              <table className="table">
-                <caption className="sr-only">Borrowers by app version, {NAME[platform]}</caption>
-                <thead><tr><th scope="col">Version in use</th><th scope="col" className="num">Active, 7 days</th><th scope="col" className="num">Active, 30 days</th><th scope="col">Under this policy</th></tr></thead>
-                <tbody>{rows.map((u) => {
-                  const s = STATUS_LABEL[statusOf(u.app_version, policy)];
-                  return (
-                    <tr key={u.app_version}>
-                      <th scope="row">{u.app_version}</th>
-                      <td className="num">{u.active_7d.toLocaleString("en-GB")}</td>
-                      <td className="num">{u.active_30d.toLocaleString("en-GB")}</td>
-                      <td><span className={`pill ${s.pill}`}>{s.text}</span></td>
-                    </tr>
-                  );
-                })}</tbody>
-                <tfoot><tr><th scope="row">All versions</th><th className="num">{total7.toLocaleString("en-GB")}</th><th className="num">{total30.toLocaleString("en-GB")}</th><th>{blocked > 0 ? `${people(blocked)} blocked now` : "No one blocked"}</th></tr></tfoot>
-              </table>
-              <p className="hint">Signed-in borrowers only, counted once each by the version they last used. As of {fmt(usage.generated_at)}.</p>
-            </>}
-
-      {usage !== null && (errors.length === 0
-        ? <p className="muted">No errors reported by this app in the last 7 days.</p>
-        : <>
-            <table className="table">
-              <caption className="sr-only">Errors reported by the app in the last 7 days, {NAME[platform]}</caption>
-              <thead><tr><th scope="col">Error in the last 7 days</th><th scope="col">Version</th><th scope="col" className="num">Borrowers</th><th scope="col" className="num">Times</th><th scope="col">Last seen</th></tr></thead>
-              <tbody>{errors.map((e) => (
-                <tr key={`${e.app_version}-${e.fingerprint}`}>
-                  <th scope="row">
-                    {e.message}
-                    <br /><span className="muted">{KIND[e.kind] ?? e.kind}{e.route ? ` · on ${e.route}` : ""}{e.location ? ` · ${e.location}` : ""}</span>
-                  </th>
-                  <td>{e.app_version}{statusOf(e.app_version, policy) === "blocked" ? " (blocked)" : ""}</td>
-                  <td className="num">{e.borrowers_7d.toLocaleString("en-GB")}</td>
-                  <td className="num">{e.occurrences_7d.toLocaleString("en-GB")}</td>
-                  <td>{e.last_seen_at ? fmt(e.last_seen_at) : "—"}</td>
-                </tr>))}
-              </tbody>
-            </table>
-            <p className="hint">Most widespread first. Reported by signed-in apps, with emails, tokens, ids and long numbers removed. Crashes in the native shell appear in the store consoles, not here.</p>
-          </>)}
-
-      {pending && <Waiting req={pending} usage={usage} canApprove={canApprove} onDecide={(op, note) => onDecide(op, pending, note)} />}
-
-      {!pending && !editing && (
-        <div className="actions left">
-          <button type="button" className="ghost" disabled={!canRequest || lockedOut} onClick={() => onEdit(true)}>Change…</button>
-          {!canRequest && <p className="hint">You can see this page but not ask for changes.</p>}
-        </div>
-      )}
-      {!pending && editing && <Ask policy={policy} usage={usage} onCancel={() => onEdit(false)} onSave={onRequest} />}
-    </section>
+function Errors({ state }: { state: Loaded }) {
+  const list = state.usage?.errors ?? [];
+  const minimum = (platform: string) => state.policy.find((p) => p.platform === platform);
+  if (!state.usage) return <p className="status warn">The borrower app could not be reached, so its errors are missing.</p>;
+  return (
+    <>
+      <p className="muted" style={{ marginBottom: 16 }}>Reported by signed-in apps in the last 7 days, with emails, tokens, ids and long numbers removed. Crashes in the native shell appear in the store consoles, not here.</p>
+      <List id="app-errors" label="App errors" items={list} rowKey={(e) => `${e.platform}-${e.app_version}-${e.fingerprint}`} empty="No errors reported in the last 7 days." initialSort={{ key: "people", dir: "desc" }}
+        search={(e) => [e.message, e.route, e.location, e.app_version].join(" ")} searchHint="Search by message or screen"
+        filters={[
+          { key: "platform", label: "App", options: optionsFrom(list, (e) => e.platform, (v) => NAME[v as Platform] ?? v), test: (e, v) => e.platform === v },
+          { key: "version", label: "Version", options: optionsFrom(list, (e) => e.app_version), test: (e, v) => e.app_version === v },
+          { key: "kind", label: "Kind", options: optionsFrom(list, (e) => e.kind, (v) => KIND[v] ?? v), test: (e, v) => e.kind === v },
+        ]}
+        columns={[
+          { key: "message", label: "Error", sort: (e) => e.message, cell: (e) => <><strong>{e.message}</strong><span className="sub">{KIND[e.kind] ?? e.kind}{e.route ? `, on ${e.route}` : ""}</span></> },
+          { key: "version", label: "Version", sort: (e) => e.app_version, cell: (e) => { const p = minimum(e.platform); return `${e.app_version}${p && statusOf(e.app_version, p) === "blocked" ? " (blocked)" : ""}`; } },
+          { key: "people", label: "Borrowers", num: true, sort: (e) => e.borrowers_7d, cell: (e) => e.borrowers_7d.toLocaleString("en-GB") },
+          { key: "times", label: "Times", num: true, sort: (e) => e.occurrences_7d, cell: (e) => e.occurrences_7d.toLocaleString("en-GB") },
+          { key: "seen", label: "Last seen", sort: (e) => e.last_seen_at, cell: (e) => (e.last_seen_at ? fmt(e.last_seen_at) : "—") },
+        ]}
+        expand={(e) => <Facts rows={[["App", NAME[e.platform as Platform] ?? e.platform], ["Where in the code", e.location ? <code>{e.location}</code> : null], ["Fingerprint", <code>{e.fingerprint}</code>]]} />} />
+    </>
   );
 }
 
@@ -281,45 +194,5 @@ function Ask({ policy, usage, onCancel, onSave }: {
         </button>
       </div>
     </form>
-  );
-}
-
-function Waiting({ req, usage, canApprove, onDecide }: {
-  req: Request; usage: Usage | null; canApprove: boolean;
-  onDecide: (op: "approve" | "reject" | "withdraw", note?: string) => Promise<void>;
-}) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const act = async (op: "approve" | "reject" | "withdraw") => {
-    setBusy(true); setErr("");
-    try { await onDecide(op, note.trim() || undefined); setBusy(false); } catch (x) { setErr((x as Error).message); setBusy(false); }
-  };
-  const decider = canApprove && !req.mine;
-  const raises = compareVersions(req.min_version, req.before.min_version) > 0;
-  const effect = impact(req.platform, req.before.min_version, req.min_version, usage);
-  return (
-    <div className={`confirm ${raises ? "grave" : ""}`} role="group" aria-label={`Requested change for ${NAME[req.platform]}`}>
-      <p className="consequence">{req.mine ? "You asked" : `${req.maker} asked`} for this change. Nothing changes in the apps until a different admin approves.</p>
-      <ChangeTable r={{ change: { rows: termsRows(req.before, req) } }} hint={null} />
-      {effect && <p className="consequence">{effect}</p>}
-      <p className="reason">“{req.reason}”</p>
-      <p className="hint">Asked {fmt(req.created_at)} · expires {fmt(req.expires_at)}</p>
-      {decider && <>
-        <label htmlFor={`n-${req.id}`}>Note (required to reject)</label>
-        <textarea id={`n-${req.id}`} rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </>}
-      {!decider && !req.mine && <p className="hint">Only an admin with approval rights who didn't ask can decide.</p>}
-      {err && <p className="err" role="alert">{err}</p>}
-      <div className="actions">
-        {req.mine && <button type="button" className="ghost" disabled={busy} onClick={() => act("withdraw")}>Withdraw request</button>}
-        {decider && <>
-          <button type="button" className="ghost" disabled={busy || note.trim().length < MIN_REASON} onClick={() => act("reject")}>Reject</button>
-          <button type="button" className={raises ? "primary destructive" : "primary"} disabled={busy} onClick={() => act("approve")}>
-            {busy ? "Saving…" : "Approve change"}
-          </button>
-        </>}
-      </div>
-    </div>
   );
 }

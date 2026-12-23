@@ -67,8 +67,6 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
   return (
     <section className="panel" aria-label={isNew ? "New product" : `Edit ${original?.label}`}>
       <div className="form">
-        <h2>{isNew ? "New product" : `Edit ${original!.label}`}</h2>
-
         <h2>Basics</h2>
         <div className="two">
           <div className="fld"><label htmlFor="p-label">Name borrowers see</label>
@@ -122,7 +120,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         <p className="hint">The database refuses a request outside these limits too, not just the app.</p>
 
         <h2>Questions, in order</h2>
-        <ul className="board" style={{ listStyle: "none", padding: 0 }}>
+        <ul className="stack" style={{ listStyle: "none" }}>
           {p.questions.map((q, i) => (
             <QuestionCard key={i} q={q} n={i + 1} lockedKeys={locked}
               locked={q.type !== "amount" && q.type !== "term" && q.type !== "financing" && q.type !== "choices" && locked.has(q.key)}

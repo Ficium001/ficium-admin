@@ -5,6 +5,8 @@
  * register a bank's risk review will ask for.
  */
 import { useEffect, useState } from "react";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, useTab } from "../ui/Page";
 import { load, openCase, act, saveTarget, type Action, type Case, type Category, type Channel, type Kind, type NewCase, type Target, type Upheld, type View } from "./api";
 
 const KIND: Record<Kind, string> = { complaint: "Complaint", problem: "Problem", question: "Question", feedback: "Feedback" };
@@ -48,109 +50,94 @@ export default function CasesPage() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { load().then(setView).catch((e) => setError((e as Error).message)); }, []);
-  if (error && !view) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell wide"><p className="muted">Loading cases…</p></main>;
+  if (!view) return <Pending id="cases" error={error} />;
   return <CasesView view={view} onChange={setView} />;
 }
 
-export function CasesView({ view, onChange, initiallyOpen = null }: { view: View; onChange: (v: View) => void; initiallyOpen?: string | null }) {
+const label = (m: Record<string, string>) => (v: string) => m[v] ?? v;
+
+export function CasesView({ view, onChange, initiallyOpen = null, tab: asked }: { view: View; onChange: (v: View) => void; initiallyOpen?: string | null; tab?: string }) {
+  const here = useTab("cases");
+  const tab = asked ?? here;
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(initiallyOpen);
-  const [editing, setEditing] = useState<Kind | null>(null);
   const top = summary(view);
-  const reg = view.complaints_12m;
+  const answered = tab === "answered";
+  const list = answered ? view.closed : view.open;
   return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>Complaints and cases</h1>
-        <p className="who">Signed in as {view.actor}</p>
-      </header>
-      <p className="lead">
-        Every complaint, problem, question or piece of feedback from a borrower, with an owner, a deadline and a record of what
-        was done. Log each one the day it arrives. Complaints are decided by compliance: upheld or not, and what was put right.
-      </p>
-      <section className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}>
-        <p><strong>{top.text}</strong></p>
-        {view.can_manage && !adding && <div className="actions left">
-          <button type="button" className="ghost" onClick={() => setAdding(true)}>Open a case</button>
-        </div>}
-      </section>
-
+    <Page id="cases" tab={tab} counts={{ open: view.open.length }}
+      actions={view.can_manage && !adding && <button type="button" className="primary" onClick={() => setAdding(true)}>Open a case</button>}>
       {adding && <OpenForm now={view.now} onCancel={() => setAdding(false)}
         onSave={async (n) => { const v = await openCase(n); onChange(v); setAdding(false); setOpenId(v.open.find((c) => c.subject === n.subject.trim())?.id ?? null); }} />}
-
-      <h2 className="group">Open</h2>
-      {view.open.length === 0 ? <p className="muted">None.</p>
-        : <ul className="cases">{view.open.map((c) => (
-            <CaseItem key={c.id} c={c} view={view} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} onChange={onChange} />
-          ))}</ul>}
-
-      <h2 className="group">Complaints in the last 12 months</h2>
-      {reg.received === 0 ? <p className="muted">None received.</p> : <>
-        <dl className="stat-row">
-          <div><dt>Received</dt><dd><strong>{reg.received}</strong><span className="muted">{reg.received - reg.resolved} still open</span></dd></div>
-          <div><dt>Answered on time</dt><dd><strong>{pct(reg.on_time, reg.resolved)}</strong><span className="muted">{reg.on_time} of {reg.resolved} answered</span></dd></div>
-          <div><dt>Upheld</dt><dd><strong>{pct(reg.upheld + reg.partly, reg.resolved)}</strong><span className="muted">{reg.upheld} fully, {reg.partly} partly, {reg.not_upheld} not</span></dd></div>
-          <div><dt>Taken further</dt><dd><strong>{reg.referred}</strong><span className="muted">referred to a regulator or ombudsman</span></dd></div>
-        </dl>
-        <table className="table">
-          <caption className="sr-only">Complaints by what they were about</caption>
-          <thead><tr><th scope="col">About</th><th scope="col" className="num">Complaints</th></tr></thead>
-          <tbody>{(Object.entries(reg.by_category) as [Category, number][]).sort((a, b) => b[1] - a[1]).map(([k, n]) => (
-            <tr key={k}><th scope="row">{CATEGORY[k] ?? k}</th><td className="num">{n}</td></tr>
-          ))}</tbody>
-        </table>
+      {tab === "register" ? <RegisterTab reg={view.complaints_12m} /> : tab === "targets" ? <TargetsTab view={view} onChange={onChange} /> : <>
+        {!answered && view.open.length > 0 && <p className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}><strong>{top.text}</strong></p>}
+        <List key={tab} id={`cases-${tab}`} label={answered ? "Answered cases" : "Open cases"} items={list} rowKey={(c) => c.id} open={openId}
+          empty={answered ? "No case has been answered yet." : "No open cases. Log each one the day it arrives, so the deadline starts from the right date."}
+          search={(c) => [c.ref, c.subject, c.detail, c.requester, c.contact, c.owner].join(" ")} searchHint="Search by subject, person or reference"
+          filters={[
+            { key: "kind", label: "Kind", options: optionsFrom(list, (c) => c.kind, label(KIND)), test: (c, v) => c.kind === v },
+            { key: "about", label: "About", options: optionsFrom(list, (c) => c.category, label(CATEGORY)), test: (c, v) => c.category === v },
+            { key: "owner", label: "Owner", options: optionsFrom(list, (c) => c.owner), test: (c, v) => c.owner === v },
+          ]}
+          tone={(c) => (deadline(c).pill === "danger" ? "danger" : undefined)}
+          columns={[
+            { key: "subject", label: "Case", sort: (c) => c.subject, cell: (c) => <><strong>{c.subject}</strong><span className="sub">{c.ref}, {CATEGORY[c.category]}</span></> },
+            { key: "who", label: "From", sort: (c) => c.requester, cell: (c) => <>{c.requester}<span className="sub">{CHANNEL[c.channel]}, {when(c.received_at)}</span></> },
+            { key: "kind", label: "Kind", sort: (c) => c.kind, cell: (c) => <span className="pills"><span className={`pill ${c.kind === "complaint" ? "warn" : ""}`}>{KIND[c.kind]}</span>{c.upheld && <span className="pill">{UPHELD[c.upheld]}</span>}</span> },
+            { key: "due", label: "Deadline", sort: (c) => c.resolve_due_on, cell: (c) => { const due = deadline(c); return <span className={`pill ${due.pill}`}>{due.text}</span>; } },
+            { key: "owner", label: "Owner", sort: (c) => c.owner, cell: (c) => c.owner ?? "Nobody" },
+          ]}
+          expand={(c) => <CaseBody c={c} view={view} onChange={onChange} />} />
       </>}
-
-      {view.closed.length > 0 && <>
-        <h2 className="group">Answered</h2>
-        <ul className="cases">{view.closed.map((c) => (
-          <CaseItem key={c.id} c={c} view={view} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} onChange={onChange} />
-        ))}</ul>
-      </>}
-
-      <h2 className="group">Targets</h2>
-      <p className="hint">Ficium's own targets, copied onto each case when it is opened: changing one never moves an existing deadline. If Ficium is licensed, set them to the regulator's complaint rules.</p>
-      <table className="table">
-        <caption className="sr-only">Response targets by kind of case</caption>
-        <thead><tr><th scope="col">Kind</th><th scope="col">Acknowledge within</th><th scope="col">Answer within</th><th scope="col"><span className="sr-only">Edit</span></th></tr></thead>
-        <tbody>{view.targets.map((t) => editing === t.kind
-          ? <tr key={t.kind}><td colSpan={4}><TargetForm t={t} onCancel={() => setEditing(null)}
-              onSave={async (a, d, r) => { onChange(await saveTarget(t, a, d, r)); setEditing(null); }} /></td></tr>
-          : <tr key={t.kind}>
-              <th scope="row">{KIND[t.kind]}</th><td>{t.ack_hours} hours</td><td>{t.resolve_days} days</td>
-              <td>{view.can_manage && <button type="button" className="ghost" disabled={editing !== null} aria-label={`Edit targets for ${KIND[t.kind]}`} onClick={() => setEditing(t.kind)}>Edit</button>}</td>
-            </tr>)}</tbody>
-      </table>
-    </main>
+    </Page>
   );
 }
 
-function CaseItem({ c, view, open, onToggle, onChange }: { c: Case; view: View; open: boolean; onToggle: () => void; onChange: (v: View) => void }) {
-  const due = deadline(c);
-  const panel = `case-${c.id}`;
+function RegisterTab({ reg }: { reg: View["complaints_12m"] }) {
+  if (reg.received === 0) return <p className="empty-box">No complaints in the last 12 months.</p>;
+  const by = Object.entries(reg.by_category) as [Category, number][];
   return (
-    <li className="case">
-      <button type="button" className="case-head" aria-expanded={open} aria-controls={panel} onClick={onToggle}>
-        <span><strong>{c.ref}</strong> · {c.subject}<br /><span className="muted">{CATEGORY[c.category]} · {c.requester} · {CHANNEL[c.channel]} · received {when(c.received_at)}</span></span>
-        <span className="case-pills">
-          <span className={`pill ${c.kind === "complaint" ? "warn" : ""}`}>{KIND[c.kind]}</span>
-          {c.upheld && <span className="pill">{UPHELD[c.upheld]}</span>}
-          <span className={`pill ${due.pill}`}>{due.text}</span>
-        </span>
-      </button>
-      <div id={panel} hidden={!open} className="case-body">
-        <p>{c.detail}</p>
-        <p className="hint">Contact: {c.contact}{c.client_id ? ` · Borrower ${c.client_id}` : ""} · Owner: {c.owner ?? "nobody"} ·
-          {" "}acknowledge by {when(c.ack_due_at)}{c.acknowledged_at ? ` (done ${when(c.acknowledged_at)})` : ""} · answer by {day(c.resolve_due_on)}</p>
-        {c.outcome && <p><strong>Answer:</strong> {c.outcome}{c.redress ? ` Redress: ${c.redress}` : ""}</p>}
-        {c.referred_to && <p className="hint">Referred to {c.referred_to} on {when(c.referred_at)}.</p>}
-        <ol className="timeline" aria-label="What was done">
-          {c.events.map((e, n) => <li key={n}><time>{when(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
-        </ol>
-        {view.can_manage && open && <Actions c={c} view={view} onChange={onChange} />}
-      </div>
-    </li>
+    <>
+      <p className="muted">Complaints received in the last 12 months.</p>
+      <dl className="stat-row">
+        <div><dt>Received</dt><dd><strong>{reg.received}</strong><span className="muted">{reg.received - reg.resolved} still open</span></dd></div>
+        <div><dt>Answered on time</dt><dd><strong>{pct(reg.on_time, reg.resolved)}</strong><span className="muted">{reg.on_time} of {reg.resolved} answered</span></dd></div>
+        <div><dt>Upheld</dt><dd><strong>{pct(reg.upheld + reg.partly, reg.resolved)}</strong><span className="muted">{reg.upheld} fully, {reg.partly} partly, {reg.not_upheld} not</span></dd></div>
+        <div><dt>Taken further</dt><dd><strong>{reg.referred}</strong><span className="muted">referred to a regulator or ombudsman</span></dd></div>
+      </dl>
+      <List id="complaints-by" label="Complaints by subject" items={by} rowKey={([k]) => k} empty="None." initialSort={{ key: "n", dir: "desc" }}
+        columns={[{ key: "about", label: "About", sort: ([k]) => CATEGORY[k] ?? k, cell: ([k]) => CATEGORY[k] ?? k }, { key: "n", label: "Complaints", num: true, sort: ([, n]) => n, cell: ([, n]) => n }]} />
+    </>
+  );
+}
+
+function TargetsTab({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  return (
+    <>
+      <p className="muted" style={{ marginBottom: 16 }}>Ficium's own targets, copied onto each case when it is opened: changing one never moves an existing deadline. If Ficium is licensed, set them to the regulator's complaint rules.</p>
+      <List id="case-targets" label="Targets" items={view.targets} rowKey={(t) => t.kind} empty="No targets set."
+        columns={[
+          { key: "kind", label: "Kind", sort: (t) => KIND[t.kind], cell: (t) => <strong>{KIND[t.kind]}</strong> },
+          { key: "ack", label: "Acknowledge within", sort: (t) => t.ack_hours, cell: (t) => `${t.ack_hours} hours` },
+          { key: "answer", label: "Answer within", sort: (t) => t.resolve_days, cell: (t) => `${t.resolve_days} days` },
+        ]}
+        expand={view.can_manage ? (t, close) => <TargetForm t={t} onCancel={close} onSave={async (a, d, r) => { onChange(await saveTarget(t, a, d, r)); close(); }} /> : undefined} />
+    </>
+  );
+}
+
+function CaseBody({ c, view, onChange }: { c: Case; view: View; onChange: (v: View) => void }) {
+  return (
+    <div className="stack">
+      <p>{c.detail}</p>
+      <Facts rows={[["Contact", c.contact], ["Borrower", c.client_id ? <a href={`#clients/${c.client_id}`}>Open the borrower</a> : null],
+        ["Acknowledge by", `${when(c.ack_due_at)}${c.acknowledged_at ? ` (done ${when(c.acknowledged_at)})` : ""}`], ["Answer by", day(c.resolve_due_on)],
+        ["Answer", c.outcome], ["Put right", c.redress], ["Referred to", c.referred_to ? `${c.referred_to}, ${when(c.referred_at)}` : null]]} />
+      <ol className="timeline" aria-label="What was done">
+        {c.events.map((e, n) => <li key={n}><time>{when(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
+      </ol>
+      {view.can_manage && <Actions c={c} view={view} onChange={onChange} />}
+    </div>
   );
 }
 
@@ -185,7 +172,7 @@ function Actions({ c, view, onChange }: { c: Case; view: View; onChange: (v: Vie
   const ready = f && text.trim().length >= f.min && (!f.decide || !complaint || (upheld && (upheld === "not_upheld" || redress.trim())));
   const btn = (a: Action, label: string, show = true) => show && <button key={a} type="button" className="ghost" disabled={busy} onClick={() => choose(a)}>{label}</button>;
   return (
-    <div className="case-actions">
+    <div className="stack">
       {!f && <div className="actions left">
         {btn("acknowledge", "Acknowledge…", !closed && !c.acknowledged_at)}
         {btn("resolve", "Record the answer…", !closed && canDecide)}

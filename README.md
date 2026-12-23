@@ -337,6 +337,17 @@ admin** project; without them every event fails and backs off, and the health ch
 The old direct App DB connection (`APP_DB_SYNC_URL`, `APP_DB_CA_CERT`, role `ficium_admin_sync`) was
 removed on 2026-11-24: no service holds credentials to another service's database.
 
+## The interface
+
+- **`src/nav.ts` is the map.** Modules, pages, each page's tabs, its one-line purpose and its search words live there; the
+  menu, Ctrl K, the page headers and Home all read it. A new page = an entry there plus its component in `PAGES` (`src/App.tsx`);
+  the tests fail if either is missing.
+- **Every list is `src/ui/List.tsx`**: search, filters, sortable columns, pages, and rows that open in place (`expand`) or lead
+  to their own page (`href`). Never build a table by hand for records.
+- **Everything four-eyes is decided in Approvals** (`src/approvals/sources.tsx`). A page shows "Change waiting" and links there;
+  it has no approve button of its own. Decided requests are in each page's History tab.
+- Addresses are `#page/tab` or `#page/<id>/tab`; the old `#page` addresses still work.
+
 ## Deploy
 
 Both sites run on **Cloudflare Workers** (static frontend, `wrangler.jsonc`) with their APIs on

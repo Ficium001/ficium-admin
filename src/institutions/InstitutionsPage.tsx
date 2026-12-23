@@ -1,98 +1,123 @@
 import { useEffect, useState } from "react";
-import { claims } from "../auth/client";
-import { load, loadControls, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module, type Control } from "./api";
+import { load, loadControls, ask, type View, type Institution, type Module, type Control } from "./api";
 import { bankHost, slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
+import History from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, Tabs, WaitingNote, useTab } from "../ui/Page";
+import { useParts } from "../ui/route";
+import { day, describe } from "./describe";
 import Products from "./Products";
-import Decisions from "../shared/Decisions";
 
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
-const describe = (r: ChangeRequest) =>
-  r.op === "institution.provision" ? `Create ${r.target_label}`
-  : r.op === "market.set" ? `Yearly cost wording: ${r.target_label}`
-  : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
-  : r.op === "institution.approve" ? `Approve ${r.target_label}`
-  : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
-  : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
-  : r.op === "institution.set_anonymous_bids" ? `Switch anonymous bids ${r.args.allowed ? "on" : "off"} for every bank`
-  : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
-  : r.op === "institution.set_products" ? `Products for ${r.target_label}`
-  : r.op === "four_eyes.lock" ? `Lock four-eyes on: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
-  : r.op === "four_eyes.unlock" ? `Unlock four-eyes: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
-  : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
+const words = (s: string) => { const t = s.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const activeModules = (i: Institution) => i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length;
+const stage = (i: Institution) => (i.onboarding_stage === "suspended" ? "danger" : i.approved ? "ok" : "warn");
+const BANK_TABS = [{ key: "overview", label: "Overview" }, { key: "products", label: "Products" }, { key: "modules", label: "Modules" }, { key: "controls", label: "Four-eyes controls" }];
 
+/** Banks: the list, one page per bank, the switch for anonymous bids, and what was decided. */
 export default function InstitutionsPage() {
-  const [view, setView] = useState<View | null>(null);
-  const [error, setError] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
-  const me = claims()?.email?.toLowerCase() ?? "";
-  const refresh = () => load().then((v) => { setView(v); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !view) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell"><p className="muted">Loading banks…</p></main>;
-
+  const { data: view, error, reload } = useLoad(load);
+  const tab = useTab("institutions");
+  const parts = useParts();
+  const bank = parts[0] === "institutions" ? view?.institutions.find((i) => i.institution_id === parts[1]) : undefined;
+  if (!view) return <Pending id="institutions" error={error} retry={reload} />;
   const pending = view.requests.filter((r) => r.status === "pending");
-  const decided = view.requests.filter((r) => r.status !== "pending").slice(0, 30);
-  // A pending lock or product change holds up only its own section, not the bank.
-  const waitingFor = (key: string) => pending.some((r) => !r.op.startsWith("four_eyes.") && r.op !== "institution.set_products"
-    && (r.target_key === key || r.target_key.startsWith(`${key}:`)));
-  const lockWaiting = (iid: string) => new Set(pending.filter((r) => r.op.startsWith("four_eyes.")
-    && String(r.args.institution_id) === iid).map((r) => String(r.args.category)));
+  if (bank) return <Bank key={bank.institution_id} inst={bank} view={view} tab={BANK_TABS.find((t) => t.key === parts[2])?.key ?? "overview"} onDone={reload} />;
 
+  const waits = (id: string) => pending.some((r) => r.target_key === id || r.target_key.startsWith(`${id}:`) || r.args.institution_id === id);
   return (
-    <main className="shell">
-      <header className="top"><h1>Banks</h1><p className="who">Signed in as {me}</p></header>
-      <p className="lead muted">Every change here needs a second admin to approve it before it reaches the portal.</p>
-      {notice && <p className="hint" role="status">{notice}</p>}
+    <Page id="institutions" tab={tab}>
+      {tab === "list" && <List id="banks" label="Banks" items={view.institutions} rowKey={(i) => i.institution_id} href={(i) => `#institutions/${i.institution_id}`}
+        empty="No banks yet. A bank appears here once its application is approved and it has been created." initialSort={{ key: "name", dir: "asc" }}
+        search={(i) => [i.name, i.legal_name, i.country, i.primary_contact_email, i.primary_contact_name].join(" ")} searchHint="Search by name, country or contact"
+        filters={[
+          { key: "stage", label: "Stage", options: optionsFrom(view.institutions, (i) => i.onboarding_stage, words), test: (i, v) => i.onboarding_stage === v },
+          { key: "type", label: "Type", options: optionsFrom(view.institutions, (i) => i.institution_type, words), test: (i, v) => i.institution_type === v },
+        ]}
+        columns={[
+          { key: "name", label: "Bank", sort: (i) => i.name, cell: (i) => <><strong>{i.name}</strong><span className="sub">{words(i.institution_type)}, {i.country}</span></> },
+          { key: "stage", label: "Stage", sort: (i) => i.onboarding_stage, cell: (i) => <span className="pills"><span className={`pill ${stage(i)}`}>{words(i.onboarding_stage)}</span>{waits(i.institution_id) && <span className="pill warn">Change waiting</span>}</span> },
+          { key: "users", label: "Users", num: true, sort: (i) => i.active_members, cell: (i) => i.active_members },
+          { key: "products", label: "Products", num: true, sort: (i) => i.products_on, cell: (i) => i.products_on ?? "—" },
+          { key: "modules", label: "Modules", num: true, sort: activeModules, cell: activeModules },
+          { key: "bids", label: "Bids", sort: (i) => i.bid_disclosure, cell: (i) => (i.bid_disclosure === "anonymous" && view.anonymous_bids !== false ? "Anonymously" : "With its name") },
+        ]} />}
+      {tab === "anonymity" && (typeof view.anonymous_bids === "boolean"
+        ? <AnonymousBids on={view.anonymous_bids} waiting={pending.some((r) => r.op === "institution.set_anonymous_bids")} onDone={reload} />
+        : <p className="empty-box">The portal does not report this switch.</p>)}
+      {tab === "history" && <History id="banks-history" items={view.requests.filter((r) => r.status !== "pending").map((r) => ({
+        id: r.id, title: describe(r), outcome: r.status, by: r.checker_email, asked: r.maker_email, when: r.decided_at, reason: r.reason, note: r.decision_note, body: <ChangeTable r={r} decided /> }))} />}
+    </Page>
+  );
+}
 
-      {pending.length > 0 && (
-        <section className="history">
-          <h2>Waiting for a second approver</h2>
-          <ul className="board">{pending.map((r) => <Pending key={r.id} r={r} mine={r.maker_email.toLowerCase() === me} onDone={(msg) => { setNotice(msg ?? ""); refresh(); }} />)}</ul>
-        </section>
-      )}
+function Bank({ inst, view, tab, onDone }: { inst: Institution; view: View; tab: string; onDone: () => void }) {
+  const pending = view.requests.filter((r) => r.status === "pending");
+  const about = (id: string, key: string, args: Record<string, unknown>) => key === id || key.startsWith(`${id}:`) || args.institution_id === id;
+  const mine = pending.filter((r) => about(inst.institution_id, r.target_key, r.args));
+  // A pending lock or product change holds up only its own tab, not the bank.
+  const busy = mine.some((r) => !r.op.startsWith("four_eyes.") && r.op !== "institution.set_products");
+  const locks = new Set(mine.filter((r) => r.op.startsWith("four_eyes.")).map((r) => String(r.args.category)));
+  const base = `#institutions/${inst.institution_id}`;
+  return (
+    <Page id="institutions" title={inst.name} about={`${words(inst.institution_type)}, ${inst.country}`} back={{ href: "#institutions", label: "Banks" }}
+      actions={<span className={`pill ${stage(inst)}`}>{words(inst.onboarding_stage)}</span>}>
+      <Tabs label={`${inst.name} sections`} current={tab} tabs={BANK_TABS.map((t) => ({ ...t, href: `${base}/${t.key}` }))} />
+      {mine.length > 0 && <div className="section" style={{ margin: "0 0 20px" }}><WaitingNote id={mine[0]!.id}>{mine.length === 1 ? `Waiting for a second admin: ${describe(mine[0]!)}.` : `${mine.length} changes to this bank are waiting for a second admin.`}</WaitingNote></div>}
+      {tab === "overview" && <Overview inst={inst} catalog={view.catalog} busy={busy} onDone={onDone} />}
+      {tab === "products" && <Products inst={inst} waiting={mine.some((r) => r.op === "institution.set_products")} onDone={onDone} />}
+      {tab === "modules" && <Modules inst={inst} catalog={view.catalog} busy={busy} onDone={onDone} />}
+      {tab === "controls" && <Controls inst={inst} waiting={locks} onDone={onDone} />}
+    </Page>
+  );
+}
 
-      {typeof view.anonymous_bids === "boolean" && (
-        <AnonymousBids on={view.anonymous_bids} waiting={pending.some((r) => r.op === "institution.set_anonymous_bids")} onDone={refresh} />
-      )}
+type Form = "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm";
 
-      <section className="history">
-        <h2>All banks</h2>
-        {view.institutions.length === 0 ? <p className="muted empty">No banks yet.</p> : (
-          <ul className="board">
-            {view.institutions.map((i) => (
-              <li key={i.institution_id} className={`breaker ${i.approved ? "on" : "off"}`}>
-                <button className="row-btn" aria-expanded={open === i.institution_id} onClick={() => setOpen(open === i.institution_id ? null : i.institution_id)}>
-                  <span className="text">
-                    <strong>{i.name}</strong>
-                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s){i.products_on == null ? "" : ` · ${i.products_on || "no"} product${i.products_on === 1 ? "" : "s"}`} · bids {i.bid_disclosure !== "anonymous" ? "named" : view.anonymous_bids === false ? "named (anonymous bids are off)" : "anonymously"}</span>
-                  </span>
-                  <span aria-hidden>{open === i.institution_id ? "−" : "+"}</span>
-                </button>
-                {open === i.institution_id && <>
-                  <Detail inst={i} catalog={view.catalog} busy={waitingFor(i.institution_id)} onDone={refresh} />
-                  <Products inst={i} waiting={pending.some((r) => r.op === "institution.set_products" && r.args.institution_id === i.institution_id)} onDone={refresh} />
-                  <Controls inst={i} waiting={lockWaiting(i.institution_id)} onDone={refresh} />
-                </>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
+  const [form, setForm] = useState<Form | null>(null);
+  const anonymous = inst.bid_disclosure === "anonymous";
+  const admins = inst.active_admins ?? inst.active_members;
+  return (
+    <div className="stack">
+      {inst.suspension_reason && <p className="status danger">Suspended: “{inst.suspension_reason}”</p>}
+      <Facts rows={[
+        ["Legal name", inst.legal_name], ["Contact", inst.primary_contact_email ? <>{inst.primary_contact_name}<span className="sub">{inst.primary_contact_email}</span></> : null],
+        ["Users", `${inst.active_members} active`], ["Joined", day(inst.created_at)], ["Approved", inst.approved_at ? day(inst.approved_at) : "Not yet"],
+        ["Sign-in", inst.keycloak_realm ? <>Its own rules<span className="sub">{bankHost(String(inst.portal_slug))}</span></> : "Ficium's shared sign-in"],
+        ["Bids", anonymous ? <>Anonymously<span className="sub">Borrowers see “Anonymous institution” until they accept; the bank sees anonymous borrowers.</span></>
+          : <>With its name<span className="sub">A borrower who agreed is named to the bank once it bids.</span></>],
+      ]} />
+      {form ? <Ask kind={form} inst={inst} catalog={catalog} onCancel={() => setForm(null)} onDone={() => { setForm(null); onDone(); }} />
+        : !busy && <section className="section"><h2>Ask for a change</h2><div className="actions left">
+            {!inst.approved && <button className="primary" onClick={() => setForm("approve")}>Ask to approve</button>}
+            <button className="ghost" onClick={() => setForm("disclosure")}>{anonymous ? "Ask to bid with its name" : "Ask to bid anonymously"}</button>
+            {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
+            {admins < 2 && <button className="ghost" onClick={() => setForm("admin")}>{admins === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
+            {inst.onboarding_stage !== "suspended" && <button className="ghost destructive-ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
+          </div></section>}
+    </div>
+  );
+}
 
-      <section className="history">
-        <h2>Decisions</h2>
-        <Decisions empty="None yet. Every request and decision is logged with who made it and why."
-          items={decided.map((r) => ({
-            id: r.id, title: describe(r), when: r.decided_at, note: r.decision_note ?? r.reason,
-            outcome: `${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
-            body: <ChangeTable r={r} decided />,
-          }))} />
-      </section>
-    </main>
+function Modules({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
+  const [code, setCode] = useState<string | null>(null);
+  const of = (m: Module) => inst.entitlements.find((x) => x.module_code === m.module_code);
+  return (
+    <div className="stack">
+      {code && <Ask key={code} kind="module" module={code} inst={inst} catalog={catalog} onCancel={() => setCode(null)} onDone={() => { setCode(null); onDone(); }} />}
+      <List id="bank-modules" label="Modules" items={catalog} rowKey={(m) => m.module_code} empty="No modules in the catalogue."
+        search={(m) => `${m.name} ${m.module_code} ${m.description ?? ""}`} searchHint="Search modules"
+        filters={[{ key: "state", label: "State", options: [{ value: "on", label: "Granted" }, { value: "off", label: "Not granted" }], test: (m, v) => !!of(m) === (v === "on") }]}
+        columns={[
+          { key: "name", label: "Module", sort: (m) => m.name, cell: (m) => <><strong>{m.name}</strong><span className="sub">{m.description ?? m.module_code}</span></> },
+          { key: "status", label: "Status", sort: (m) => of(m)?.status, cell: (m) => { const e = of(m); return <span className={`pill ${e?.status === "active" ? "ok" : e?.status === "trial" ? "warn" : ""}`}>{e ? words(e.status) : "Not granted"}</span>; } },
+          { key: "plan", label: "Plan", sort: (m) => of(m)?.plan_tier, cell: (m) => { const e = of(m); return e ? words(e.plan_tier) : "—"; } },
+          { key: "until", label: "Until", sort: (m) => of(m)?.valid_to, cell: (m) => { const e = of(m); return e?.valid_to ? day(e.valid_to) : e ? "No end date" : "—"; } },
+        ]}
+        rowActions={busy ? undefined : (m) => <button type="button" className="ghost" onClick={() => setCode(m.module_code)}>Change</button>} />
+    </div>
   );
 }
 
@@ -103,121 +128,43 @@ function AnonymousBids({ on, waiting, onDone }: { on: boolean; waiting: boolean;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   return (
-    <section className="history">
-      <h2>Bank anonymity</h2>
-      <ul className="board"><li className={`breaker ${on ? "on" : "off"}`}>
-        <div className="row">
-          <div className="text">
-            <h2>Anonymous bids: {on ? "On" : "Off"}</h2>
-            <p>{on ? "Each bank bids the way it is set below: with its name or anonymously."
-              : "Every bank bids with its name. The choice made for each bank is kept and comes back when this is on."}</p>
+    <div className="stack">
+      <div className="panel">
+        <h2>Anonymous bids are {on ? "on" : "off"}</h2>
+        <p>{on ? "Each bank bids the way it is set on its own page: with its name or anonymously."
+          : "Every bank bids with its name. The choice made for each bank is kept and comes back when this is on."}</p>
+        {waiting ? <WaitingNote /> : !asking && <div className="actions left"><button type="button" className="ghost" onClick={() => setAsking(true)}>{on ? "Ask to switch off" : "Ask to switch on"}</button></div>}
+      </div>
+      {asking && (
+        <form className="confirm" onSubmit={async (e) => {
+          e.preventDefault(); setBusy(true); setErr("");
+          try {
+            await ask({ op: "institution.set_anonymous_bids", allowed: !on, reason: reason.trim() });
+            setAsking(false); setReason(""); onDone();
+          } catch (x) { setErr((x as Error).message); }
+          setBusy(false);
+        }}>
+          <p className="consequence">{on ? "Once approved, clients see the name of every bank on new bids." : "Once approved, banks set to anonymous show \"Anonymous institution\" on new bids."} Bids already placed don't change.</p>
+          <label htmlFor="anon-reason">Why?</label>
+          <textarea id="anon-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="actions">
+            <button type="button" className="ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+            <button type="submit" className="primary" disabled={busy || reason.trim().length < 10}>{busy ? "Sending…" : "Send for approval"}</button>
           </div>
-          {!asking && !waiting && <button className="ghost" onClick={() => setAsking(true)}>{on ? "Ask to switch off" : "Ask to switch on"}</button>}
-        </div>
-        {waiting && <p className="hint">A change is waiting for a second admin.</p>}
-        {asking && (
-          <form className="confirm" onSubmit={async (e) => {
-            e.preventDefault(); setBusy(true); setErr("");
-            try {
-              await ask({ op: "institution.set_anonymous_bids", allowed: !on, reason: reason.trim() });
-              setAsking(false); setReason(""); onDone();
-            } catch (x) { setErr((x as Error).message); }
-            setBusy(false);
-          }}>
-            <p className="consequence">{on ? "Once approved, clients see the name of every bank on new bids." : "Once approved, banks set to anonymous show \"Anonymous institution\" on new bids."} Bids already placed don't change.</p>
-            <label htmlFor="anon-reason">Why?</label>
-            <textarea id="anon-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-            {err && <p className="err" role="alert">{err}</p>}
-            <div className="actions">
-              <button type="button" className="ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
-              <button type="submit" className="primary" disabled={busy || reason.trim().length < 10}>{busy ? "Sending…" : "Send for approval"}</button>
-            </div>
-          </form>
-        )}
-      </li></ul>
-    </section>
-  );
-}
-
-export function Pending({ r, mine, onDone }: { r: ChangeRequest; mine: boolean; onDone: (msg?: string) => void }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const run = async (fn: () => Promise<unknown>) => { setBusy(true); setErr(""); try { await fn(); onDone(); } catch (e) { setErr((e as Error).message); setBusy(false); } };
-  return (
-    <li className="breaker on">
-      <div className="text">
-        <h2>{describe(r)}</h2>
-        <p>Asked by {r.maker_email} · {fmt(r.created_at)}</p>
-        <p className="reason">“{r.reason}”</p>
-        <ChangeTable r={r} />
-      </div>
-      <div className="confirm">
-        {mine ? <p className="hint">You asked for this, so someone else must approve it.</p> : <>
-          <label htmlFor={`n-${r.id}`}>Note (required to reject)</label>
-          <textarea id={`n-${r.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-        </>}
-        {err && <p className="err" role="alert">{err}</p>}
-        <div className="actions">
-          {mine ? <button className="ghost" disabled={busy} onClick={() => run(() => withdraw(r))}>Withdraw</button> : <>
-            <button className="ghost" disabled={busy || note.trim().length < 10} onClick={() => run(() => reject(r, note.trim()))}>Reject</button>
-            <button className={r.op === "institution.suspend" ? "primary destructive" : "primary"} disabled={busy} onClick={async () => {
-              setBusy(true); setErr("");
-              try {
-                const out = await approve(r, note.trim());
-                const i = out.invite;
-                onDone(!i ? undefined : "error" in i ? `Created, but the invitation was not sent: ${i.error}`
-                  : i.email_sent ? "Invitation emailed to the new admin." : "Created, but the email did not leave. Ask again to re-send.");
-              } catch (e) { setErr((e as Error).message); setBusy(false); }
-            }}>
-              {busy ? "Working…" : "Approve and apply"}
-            </button>
-          </>}
-        </div>
-      </div>
-    </li>
-  );
-}
-
-function Detail({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
-  const [form, setForm] = useState<null | "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm">(null);
-  const anonymous = inst.bid_disclosure === "anonymous";
-  return (
-    <div className="confirm">
-      <p>{inst.legal_name} · {inst.institution_type} · {inst.country}{inst.primary_contact_email ? ` · ${inst.primary_contact_name ?? ""} <${inst.primary_contact_email}>` : ""}</p>
-      <p>{inst.keycloak_realm ? `Signs in at ${bankHost(String(inst.portal_slug))} (own rules)` : "Signs in through Ficium's shared sign-in"}</p>
-      {inst.suspension_reason && <p className="consequence">Suspended: “{inst.suspension_reason}”</p>}
-      <p><strong>Bids:</strong> {anonymous
-        ? "anonymously. Borrowers see \"Anonymous institution\" until they accept; the bank sees anonymous borrowers."
-        : "with its name. Borrowers see the bank's name; a borrower who agreed is named to the bank once it bids."}</p>
-      <ul className="board">
-        {catalog.map((m) => {
-          const e = inst.entitlements.find((x) => x.module_code === m.module_code);
-          return <li key={m.module_code} className="breaker on"><div className="text"><h2>{m.name}<span className="tag">{m.module_code}</span></h2>
-            <p>{e ? `${e.status} · ${e.plan_tier}${e.valid_to ? ` · until ${day(e.valid_to)}` : ""}` : "Not granted"}</p></div></li>;
-        })}
-      </ul>
-      {busy ? <p className="hint">A change for this bank is waiting for approval.</p>
-        : form ? <Ask kind={form} inst={inst} catalog={catalog} onCancel={() => setForm(null)} onDone={onDone} />
-        : <div className="actions left">
-            {!inst.approved && <button className="ghost" onClick={() => setForm("approve")}>Ask to approve</button>}
-            {inst.onboarding_stage !== "suspended" && <button className="ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
-            <button className="ghost" onClick={() => setForm("module")}>Change a module</button>
-            <button className="ghost" onClick={() => setForm("disclosure")}>{anonymous ? "Ask to bid with its name" : "Ask to bid anonymously"}</button>
-            {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
-            {(inst.active_admins ?? inst.active_members) < 2 && <button className="ghost" onClick={() => setForm("admin")}>
-              {(inst.active_admins ?? inst.active_members) === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
-          </div>}
+        </form>
+      )}
     </div>
   );
 }
 
-function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm"; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
+function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; module?: string; inst: Institution; catalog: Module[]; onCancel: () => void; onDone: () => void }) {
   const [slug, setSlug] = useState(suggestSlug(inst.name));
   const [reason, setReason] = useState("");
-  const [code, setCode] = useState(catalog[0]?.module_code ?? "");
-  const [status, setStatus] = useState("active");
-  const [tier, setTier] = useState("standard");
+  const [code, setCode] = useState(module ?? catalog[0]?.module_code ?? "");
+  const now = inst.entitlements.find((e) => e.module_code === module);
+  const [status, setStatus] = useState(now?.status ?? "active");
+  const [tier, setTier] = useState(now?.plan_tier ?? "standard");
   const [until, setUntil] = useState("");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -244,7 +191,7 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
         ? `Once approved, ${inst.name}'s new bids show borrowers "Anonymous institution" (no name or logo) until the borrower accepts, and ${inst.name} sees only anonymous borrowers.`
         : `Once approved, ${inst.name}'s new bids show its name, and borrowers who agreed are named to ${inst.name} once it bids.`} Bids already placed keep their mode.</p>}
       {kind === "admin" && <>
-        <p className="consequence">{inst.name} has no active users. Once approved, this person becomes its administrator and is emailed a link to set a password; they then invite their own team.</p>
+        <p className="consequence">Once approved, this person becomes an administrator of {inst.name} and is emailed a link to set a password; administrators then invite their own team.</p>
         <label htmlFor="a-email">Their work email</label>
         <input id="a-email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         <label htmlFor="a-name">Their full name</label>
@@ -278,10 +225,9 @@ function Ask({ kind, inst, catalog, onCancel, onDone }: { kind: "approve" | "sus
   );
 }
 
-
 /**
  * A bank's four-eyes controls (portal-api db/109). The bank switches its own controls in
- * its portal (Setup › Controls); here Ficium can lock one ON for this bank, so the bank
+ * its portal (Setup, Controls); here Ficium can lock one ON for this bank, so the bank
  * cannot switch it off, or lift that lock. Platform locks apply to every bank and can't
  * be changed here. Each lock or unlock is four-eyes, like every change on this page.
  */
@@ -294,42 +240,13 @@ function Controls({ inst, waiting, onDone }: { inst: Institution; waiting: Set<s
   const reload = () => loadControls(inst.institution_id).then((x) => { setItems(x); setErr(""); }).catch((e) => setErr(e.message));
   useEffect(() => { reload(); }, [inst.institution_id]);
 
-  const screens = [...new Set((items ?? []).map((c) => c.screen))];
   const off = (items ?? []).filter((c) => !c.enabled).length;
   return (
-    <div className="confirm">
-      <h2>Four-eyes controls</h2>
-      <p className="muted">{inst.name} switches these in its portal (Setup › Controls). Lock one on to hold this bank to it.
-        {items && ` ${items.length} controls · ${items.length - off} on · ${off} off.`}</p>
+    <div className="stack">
+      <p className="muted">{inst.name} switches these in its portal (Setup, Controls). Lock one on to hold this bank to it.
+        {items && ` ${items.length - off} of ${items.length} are on.`}</p>
       {err && <p className="err" role="alert">{err}</p>}
       {!items && !err && <p className="muted">Loading controls…</p>}
-      {screens.map((screen) => (
-        <div key={screen}>
-          <p className="tag">{screen}</p>
-          <ul className="board">
-            {items!.filter((c) => c.screen === screen).map((c) => {
-              const state = c.platform_locked ? "Locked for every bank"
-                : c.ficium_locked ? `Locked on by Ficium: “${c.ficium_reason ?? ""}”`
-                : c.enabled ? "On (bank's choice)" : "Off (bank's choice)";
-              return (
-                <li key={c.category} className={`breaker ${c.enabled ? "on" : "off"}`}>
-                  <div className="text">
-                    <h2>{c.label}<span className="tag">{c.category}</span></h2>
-                    <p>{state}</p>
-                  </div>
-                  {!c.platform_locked && (waiting.has(c.category)
-                    ? <p className="hint">Waiting for a second approver.</p>
-                    : <div className="actions">
-                        <button className="ghost" onClick={() => { setForm({ c, lock: !c.ficium_locked }); setReason(""); }}>
-                          {c.ficium_locked ? "Ask to unlock" : "Ask to lock on"}
-                        </button>
-                      </div>)}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
       {form && (
         <form className="confirm" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setErr("");
@@ -351,6 +268,21 @@ function Controls({ inst, waiting, onDone }: { inst: Institution; waiting: Set<s
           </div>
         </form>
       )}
+      {items && <List id="bank-controls" label="Four-eyes controls" items={items} rowKey={(c) => c.category} pageSize={50} empty="No controls."
+        search={(c) => `${c.label} ${c.category} ${c.screen}`} searchHint="Search controls"
+        filters={[
+          { key: "screen", label: "Screen", options: optionsFrom(items, (c) => c.screen), test: (c, v) => c.screen === v },
+          { key: "state", label: "State", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }, { value: "locked", label: "Locked" }],
+            test: (c, v) => (v === "locked" ? c.platform_locked || c.ficium_locked : v === "on" ? c.enabled : !c.enabled) },
+        ]}
+        columns={[
+          { key: "label", label: "Control", sort: (c) => c.label, cell: (c) => <><strong>{c.label}</strong><span className="sub">{c.category}</span></> },
+          { key: "screen", label: "Screen", sort: (c) => c.screen, cell: (c) => c.screen },
+          { key: "state", label: "State", sort: (c) => (c.enabled ? 1 : 0), cell: (c) => <><span className={`pill ${c.enabled ? "ok" : ""}`}>{c.enabled ? "On" : "Off"}</span>
+            <span className="sub">{c.platform_locked ? "Locked for every bank" : c.ficium_locked ? `Locked on by Ficium: “${c.ficium_reason ?? ""}”` : "The bank's choice"}</span></> },
+        ]}
+        rowActions={(c) => c.platform_locked ? null : waiting.has(c.category) ? <a href="#approvals">Waiting for approval</a>
+          : <button type="button" className="ghost" onClick={() => { setForm({ c, lock: !c.ficium_locked }); setReason(""); }}>{c.ficium_locked ? "Ask to unlock" : "Ask to lock on"}</button>} />}
     </div>
   );
 }

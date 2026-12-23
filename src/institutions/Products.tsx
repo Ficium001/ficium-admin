@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { WaitingNote } from "../ui/Page";
 import { ask, loadProducts, type BankProduct, type Institution } from "./api";
 
 const GROUPS: { title: string; has: (p: BankProduct) => boolean }[] = [
@@ -43,12 +44,11 @@ export default function Products({ inst, waiting, onDone }: { inst: Institution;
       } catch (x) { setErr((x as Error).message); }
       setBusy(false);
     }}>
-      <h2>Products</h2>
       <p className="muted">What {inst.name} may bid on. It sets its own rate, amount and term limits in its portal.
         {items && ` ${all.filter((p) => p.enabled).length} of ${all.length} on.`}</p>
       {!items && !err && <p className="muted">Loading products…</p>}
       {items && all.every((p) => !p.enabled) && <p className="consequence">No products are on, so {inst.name} can't bid on anything yet.</p>}
-      {waiting && <p className="hint">A product change for this bank is waiting for a second approver.</p>}
+      {waiting && <WaitingNote>A product change for this bank is waiting for a second admin.</WaitingNote>}
       {items && GROUPS.map(({ title, has }) => {
         const list = all.filter(has);
         if (list.length === 0) return null;

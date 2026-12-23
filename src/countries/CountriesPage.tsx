@@ -4,68 +4,43 @@
  * applies to offers made or improved after it; existing offers keep theirs. Opening a country
  * for bidding is not done here: it needs local legal review first.
  */
-import { useEffect, useState } from "react";
-import { claims } from "../auth/client";
+import { useState } from "react";
 import ChangeTable from "../shared/ChangeTable";
-import Decisions from "../shared/Decisions";
-import { ask, loadCountries, type ChangeRequest, type Country } from "../institutions/api";
-import { Pending } from "../institutions/InstitutionsPage";
+import History from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import { ask, loadCountries, type Country } from "../institutions/api";
+import List from "../ui/List";
+import Page, { Pending, WaitingNote, useTab } from "../ui/Page";
 
 const METHOD = { nominal: "Monthly cost × 12", effective: "Monthly cost, compounded" } as const;
 /** The example a person can check: 1 % a month, no fees. */
 const EXAMPLE = { nominal: "1% a month shows as 12%", effective: "1% a month shows as 12.68%" } as const;
 
 export default function CountriesPage() {
-  const [view, setView] = useState<{ countries: Country[]; requests: ChangeRequest[] } | null>(null);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const me = claims()?.email?.toLowerCase() ?? "";
-  const refresh = () => loadCountries().then((v) => { setView(v); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !view) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell"><p className="muted">Loading countries…</p></main>;
-  const pending = view.requests.filter((r) => r.status === "pending");
-  const decided = view.requests.filter((r) => r.status !== "pending").slice(0, 30);
+  const tab = useTab("countries");
+  const { data: view, error, reload } = useLoad(loadCountries);
+  if (!view) return <Pending id="countries" error={error} retry={reload} />;
+  const waiting = (c: Country) => view.requests.find((r) => r.status === "pending" && r.target_key === `market:${c.country}`);
   const nameOf = (code: string) => view.countries.find((c) => c.country === code)?.name ?? code;
-
   return (
-    <main className="shell">
-      <header className="top"><h1>Countries</h1><p className="who">Signed in as {me}</p></header>
-      <p className="lead muted">What banks and borrowers read for the yearly cost of a loan. A change needs a second admin.</p>
-      {error && <p className="err" role="alert">{error}</p>}
-      {pending.length > 0 && (
-        <section className="history">
-          <h2>Waiting for a second approver</h2>
-          <ul className="board">{pending.map((r) =>
-            <Pending key={r.id} r={{ ...r, target_label: nameOf(r.target_label) }} mine={r.maker_email.toLowerCase() === me} onDone={refresh} />)}</ul>
-        </section>
-      )}
-      <section className="history">
-        <h2>All countries</h2>
-        <ul className="board">{view.countries.map((c) => (
-          <li key={c.country} className={`breaker ${c.status === "live" ? "on" : "off"}`}>
-            <div className="text">
-              <h2>{c.name}</h2>
-              <p>{c.status === "live" ? "Open for bidding" : "Closed until legal review"} · {c.currency}</p>
-              <p><strong>{c.apr_label}</strong>{c.apr_note && `: ${c.apr_note}`}</p>
-              <p className="hint">{METHOD[c.apr_method]} ({EXAMPLE[c.apr_method]})</p>
-            </div>
-            {pending.some((r) => r.target_key === `market:${c.country}`) ? <p className="hint">Change waiting</p>
-              : editing === c.country ? <CountryForm c={c} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />
-              : <div className="actions left"><button className="ghost" onClick={() => setEditing(c.country)}>Change wording</button></div>}
-          </li>))}</ul>
-      </section>
-      <section className="history">
-        <h2>Decisions</h2>
-        <Decisions empty="None yet. Every request and decision is logged with who made it and why."
-          items={decided.map((r) => ({
-            id: r.id, title: nameOf(r.target_label), when: r.decided_at, note: r.decision_note ?? r.reason,
-            outcome: `${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
-            body: <ChangeTable r={r} decided />,
-          }))} />
-      </section>
-    </main>
+    <Page id="countries" tab={tab}>
+      {tab === "list" && <List id="countries" label="Countries" items={view.countries} rowKey={(c) => c.country} empty="No countries set up."
+        search={(c) => `${c.name} ${c.country} ${c.currency} ${c.apr_label}`} searchHint="Search by country or currency"
+        filters={[{ key: "status", label: "Bidding", options: [{ value: "live", label: "Open" }, { value: "draft", label: "Closed until legal review" }], test: (c, v) => c.status === v }]}
+        columns={[
+          { key: "name", label: "Country", sort: (c) => c.name, cell: (c) => <strong>{c.name}</strong> },
+          { key: "status", label: "Bidding", sort: (c) => c.status, cell: (c) => <span className={`pill ${c.status === "live" ? "ok" : ""}`}>{c.status === "live" ? "Open" : "Closed until legal review"}</span> },
+          { key: "currency", label: "Currency", sort: (c) => c.currency, cell: (c) => c.currency },
+          { key: "label", label: "Clients read", sort: (c) => c.apr_label, cell: (c) => c.apr_label },
+          { key: "method", label: "Worked out as", sort: (c) => c.apr_method, cell: (c) => METHOD[c.apr_method] },
+        ]}
+        expand={(c, close) => { const w = waiting(c); return <div className="stack">
+          <p>{c.apr_note || "No explanation is shown to clients."} <span className="muted">{EXAMPLE[c.apr_method]}.</span></p>
+          {w ? <WaitingNote id={w.id} /> : <CountryForm c={c} onCancel={close} onDone={() => { close(); void reload(); }} />}
+        </div>; }} />}
+      {tab === "history" && <History id="countries-history" items={view.requests.filter((r) => r.status !== "pending").map((r) => ({
+        id: r.id, title: nameOf(r.target_label), outcome: r.status, by: r.checker_email, asked: r.maker_email, when: r.decided_at, reason: r.reason, note: r.decision_note, body: <ChangeTable r={r} decided /> }))} />}
+    </Page>
   );
 }
 

@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
+import { when } from "../shared/Decide";
+import History, { type Entry } from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
 import { load, save, loosens, CLIENT_INFORMATION, type State, type Setting, type Value } from "./api";
-import { fmt, show, Waiting } from "./Waiting";
+import { show } from "./show";
 
 /**
  * App settings that change how the borrower app behaves. Making the app safer
@@ -9,99 +14,43 @@ import { fmt, show, Waiting } from "./Waiting";
  * Changes reach the app within about a minute.
  */
 export default function SettingsPage() {
-  const [state, setState] = useState<State | null>(null);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-
-  const refresh = () => load().then((s) => { setState(s); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !state) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell"><p className="muted">Loading app settings…</p></main>;
-
-  const groups = [...new Set(state.settings.map((s) => s.group))].filter((g) => g !== CLIENT_INFORMATION);
+  const tab = useTab("settings");
+  const { data: state, setData, error, reload } = useLoad(load);
+  if (!state) return <Pending id="settings" error={error} retry={reload} />;
+  const list = state.settings.filter((s) => s.group !== CLIENT_INFORMATION);
   const waiting = (key: string) => state.requests.find((r) => r.key === key && r.status === "pending");
-  const byKey = (key: string) => state.settings.find((s) => s.key === key);
-  const closed = state.requests.filter((r) => r.status !== "pending");
-
   return (
-    <main className="shell">
-      <header className="page-head">
-        <h1>App settings</h1>
-        <p className="muted">How the borrower app behaves. Changes reach the app within a minute.
-          Making it safer applies at once; making it less safe needs a second admin.</p>
-      </header>
-      {error && <p className="fatal" role="alert">{error}</p>}
-
-      {groups.map((g) => (
-        <section key={g} className="history">
-          <h2>{g}</h2>
-          <ul className="board">
-            {state.settings.filter((s) => s.group === g).map((s) => {
-              const req = waiting(s.key);
-              return (
-                <li key={s.key} className="breaker on">
-                  <div className="row">
-                    <div className="text">
-                      <h2>{s.label}</h2>
-                      <p>{s.description}</p>
-                      <p className="muted">Now: <strong>{show(s, s.value)}</strong>
-                        {s.min !== null && s.max !== null && <> · allowed {s.min}–{s.max}</>}
-                        {s.safer && <> · safer when {s.safer === "lower" ? "lower" : s.safer === "higher" ? "higher" : s.safer === "true" ? "on" : "off"}</>}
-                        {s.updated_by && <> · last changed by {s.updated_by}, {fmt(s.updated_at)}</>}</p>
-                    </div>
-                    {state.can.change && !req && editing !== s.key &&
-                      <button className="ghost" onClick={() => setEditing(s.key)}>Change</button>}
-                  </div>
-                  {editing === s.key &&
-                    <Edit setting={s} onCancel={() => setEditing(null)}
-                      onSaved={(next) => { setState(next); setEditing(null); }} />}
-                  {req && <Waiting setting={s} req={req} canApprove={state.can.approve}
-                    onDone={(next) => setState(next)} />}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-
-      {closed.length > 0 && (
-        <section className="history">
-          <h2>Requests (last 30 days)</h2>
-          <ul>
-            {closed.map((r) => {
-              const s = byKey(r.key);
-              return (
-                <li key={r.id}>
-                  <p><strong>{s?.label ?? r.key}</strong> → {s ? show(s, r.new_value) : JSON.stringify(r.new_value)}: {r.status}
-                    {r.checker && <> by {r.checker}</>}{r.decision_note && <> — {r.decision_note}</>}</p>
-                  <p className="muted">Asked by {r.maker}, {fmt(r.created_at)}: {r.reason}</p>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      <section className="history">
-        <h2>Change history</h2>
-        {state.history.length === 0 ? <p className="muted">No changes yet.</p> : (
-          <ul>
-            {state.history.map((h) => {
-              const s = byKey(h.key);
-              return (
-                <li key={h.id}>
-                  <p><strong>{s?.label ?? h.key}</strong>: {s ? show(s, h.old_value) : String(h.old_value)} → {s ? show(s, h.new_value) : String(h.new_value)}
-                    {" "}by {h.actor}{h.requested_by && <> (asked by {h.requested_by})</>}, {fmt(h.changed_at)}</p>
-                  {h.reason && <p className="muted">{h.reason}</p>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </main>
+    <Page id="settings" tab={tab}>
+      {tab === "settings" && <List id="settings" label="App settings" items={list} rowKey={(s) => s.key} empty="No settings." pageSize={50}
+        search={(s) => `${s.label} ${s.description} ${s.key} ${s.group}`} searchHint="Search settings"
+        filters={[{ key: "group", label: "Area", options: optionsFrom(list, (s) => s.group), test: (s, v) => s.group === v }]}
+        columns={[
+          { key: "label", label: "Setting", sort: (s) => s.label, cell: (s) => <><strong>{s.label}</strong><span className="sub">{s.description}</span></> },
+          { key: "group", label: "Area", sort: (s) => s.group, cell: (s) => s.group },
+          { key: "value", label: "Now", cell: (s) => <>{show(s, s.value)}{waiting(s.key) && <> <span className="pill warn">Change waiting</span></>}</> },
+        ]}
+        expand={(s, close) => { const w = waiting(s.key); return <div className="stack">
+          <Facts rows={[
+            ["Allowed", s.min !== null && s.max !== null ? `${s.min} to ${s.max}${s.unit ? ` ${s.unit}` : ""}` : null],
+            ["Safer when", s.safer ? (s.safer === "lower" ? "Lower" : s.safer === "higher" ? "Higher" : s.safer === "true" ? "On" : s.safer === "false" ? "Off" : "Nearer the first choice") : null],
+            ["Last changed", s.updated_by ? `${s.updated_by}, ${when(s.updated_at)}` : "Never"],
+          ]} />
+          {w ? <WaitingNote id={w.id} /> : state.can.change ? <Edit setting={s} onCancel={close} onSaved={(n) => { setData(n); close(); }} /> : <p className="hint">You can see settings but not change them.</p>}
+        </div>; }} />}
+      {tab === "history" && <History id="settings-history" items={settingsHistory(state, list)} />}
+    </Page>
   );
+}
+
+/** Requests that were decided, and changes that needed nobody, for some of the settings. */
+export function settingsHistory(state: State, of: Setting[]): Entry[] {
+  const at = (key: string) => of.find((s) => s.key === key);
+  return [
+    ...state.requests.flatMap((r) => { const s = at(r.key); return r.status === "pending" || !s ? [] : [{ id: r.id, title: `${s.label}: ${show(s, r.new_value)}`, outcome: r.status,
+      by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at, reason: r.reason, note: r.decision_note }]; }),
+    ...state.history.flatMap((h) => { const s = at(h.key); return !s ? [] : [{ id: `c${h.id}`, title: `${s.label}: ${show(s, h.old_value)} to ${show(s, h.new_value)}`, outcome: "changed",
+      by: h.actor, asked: h.requested_by, when: h.changed_at, reason: h.reason }]; }),
+  ];
 }
 
 function Edit({ setting: s, onCancel, onSaved }: { setting: Setting; onCancel: () => void; onSaved: (s: State) => void }) {

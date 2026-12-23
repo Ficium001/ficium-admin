@@ -4,6 +4,8 @@
  * retention schedule (how long each kind of data is kept and how it is deleted).
  */
 import { useEffect, useState } from "react";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, useTab } from "../ui/Page";
 import { load, logRequest, act, saveRetention, type Action, type Kind, type Channel, type NewRequest, type Request, type Retention, type View } from "./api";
 
 const MIN = 10;
@@ -44,105 +46,84 @@ export default function DataProtectionPage() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { load().then(setView).catch((e) => setError((e as Error).message)); }, []);
-  if (error && !view) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell wide"><p className="muted">Loading data protection requests…</p></main>;
+  if (!view) return <Pending id="privacy" error={error} />;
   return <DataProtectionView view={view} onChange={setView} />;
 }
 
+const state = (t: Retention) => (!t.decided ? { text: "Not decided", pill: "warn" } : t.enforced ? { text: "Enforced", pill: "ok" } : { text: "Decided, not automated", pill: "" });
+
 /** The page for a loaded state. Calls go through the api module; rendering needs none. */
-export function DataProtectionView({ view, onChange, initiallyOpen = null }: { view: View; onChange: (v: View) => void; initiallyOpen?: string | null }) {
+export function DataProtectionView({ view, onChange, initiallyOpen = null, tab: asked }: { view: View; onChange: (v: View) => void; initiallyOpen?: string | null; tab?: string }) {
+  const here = useTab("privacy");
+  const tab = asked ?? here;
   const [logging, setLogging] = useState(false);
   const [openId, setOpenId] = useState<string | null>(initiallyOpen);
-  const [editing, setEditing] = useState<string | null>(null);
   const top = summary(view);
+  const kinds = (l: Request[]) => optionsFrom(l, (r) => r.kind, (v) => KIND[v as Kind]);
   return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>Data protection</h1>
-        <p className="who">Signed in as {view.actor}</p>
-      </header>
-      <p className="lead">
-        Requests from people about their personal data under the Data Protection Act 2017: a copy, a correction, deletion, or an
-        objection. Each must be answered within one month of receipt. Check the person's identity before any of their data is sent
-        or changed.
-      </p>
-      <section className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}>
-        <p><strong>{top.text}</strong></p>
-        {view.can_manage && !logging && <div className="actions left">
-          <button type="button" className="ghost" onClick={() => setLogging(true)}>Log a request</button>
-        </div>}
-      </section>
-
+    <Page id="privacy" tab={tab} counts={{ open: view.open.length }}
+      actions={view.can_manage && !logging && <button type="button" className="primary" onClick={() => setLogging(true)}>Log a request</button>}>
       {logging && <LogForm today={view.today} onCancel={() => setLogging(false)}
         onSave={async (n) => { const v = await logRequest(n); onChange(v); setLogging(false); setOpenId(v.open.find((r) => r.requester === n.requester.trim())?.id ?? null); }} />}
-
-      <h2 className="group">Open requests</h2>
-      {view.open.length === 0
-        ? <p className="muted">None. Requests arrive by email, letter, phone or in the app: log each one here the day it arrives, so the deadline starts from the right date.</p>
-        : <ul className="cases">{view.open.map((r) => (
-            <Case key={r.id} r={r} view={view} open={openId === r.id} onToggle={() => setOpenId(openId === r.id ? null : r.id)} onChange={onChange} />
-          ))}</ul>}
-
-      {view.closed.length > 0 && <>
-        <h2 className="group">Closed</h2>
-        <table className="table">
-          <caption className="sr-only">Closed requests, most recent first</caption>
-          <thead><tr><th scope="col">Request</th><th scope="col">Outcome</th><th scope="col">Closed</th></tr></thead>
-          <tbody>{view.closed.map((r) => (
-            <tr key={r.id}>
-              <th scope="row">{r.ref} · {KIND[r.kind]}<br /><span className="muted">{r.requester}, received {fmtDay(r.received_on)}</span></th>
-              <td><span className={`pill ${STATUS[r.status].pill}`}>{STATUS[r.status].text}</span>{r.outcome && <><br /><span className="muted">{r.outcome}</span></>}</td>
-              <td>{fmtDay(r.closed_on)}{r.closed_by && <><br /><span className="muted">{r.closed_by}</span></>}
-                {r.closed_on && <><br /><span className="muted">{r.closed_on <= r.due_on ? "On time" : "Late"}</span></>}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+      {tab === "open" && <>
+        <p className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}><strong>{top.text}</strong></p>
+        <List id="dp-open" label="Open requests" items={view.open} rowKey={(r) => r.id} open={openId}
+          empty="No open requests. Log each one the day it arrives, so the deadline starts from the right date."
+          search={(r) => [r.ref, r.requester, r.contact, r.summary, r.owner].join(" ")} searchHint="Search by person or reference"
+          filters={[
+            { key: "kind", label: "Asking to", options: kinds(view.open), test: (r, v) => r.kind === v },
+            { key: "id", label: "Identity", options: [{ value: "yes", label: "Checked" }, { value: "no", label: "Not checked" }], test: (r, v) => !!r.identity_verified_on === (v === "yes") },
+          ]}
+          tone={(r) => (deadline(r).pill === "danger" ? "danger" : undefined)}
+          columns={[
+            { key: "kind", label: "Request", sort: (r) => KIND[r.kind], cell: (r) => <><strong>{KIND[r.kind]}</strong><span className="sub">{r.ref}</span></> },
+            { key: "who", label: "From", sort: (r) => r.requester, cell: (r) => <>{r.requester}<span className="sub">{CHANNEL[r.channel]}, received {fmtDay(r.received_on)}</span></> },
+            { key: "due", label: "Deadline", sort: (r) => r.due_on, cell: (r) => { const due = deadline(r); return <span className={`pill ${due.pill}`}>{due.text}</span>; } },
+            { key: "id", label: "Identity", sort: (r) => (r.identity_verified_on ? 1 : 0), cell: (r) => <span className={`pill ${r.identity_verified_on ? "ok" : "warn"}`}>{r.identity_verified_on ? "Identity checked" : "Identity not checked"}</span> },
+            { key: "status", label: "Status", sort: (r) => r.status, cell: (r) => STATUS[r.status].text },
+          ]}
+          expand={(r) => <RequestBody r={r} view={view} onChange={onChange} />} />
       </>}
-
-      <h2 className="group">Retention schedule</h2>
-      <p className="hint">How long each kind of data is kept, why, and how it is deleted. "Not decided" is a gap to close before a bank's risk review.</p>
-      <table className="table">
-        <caption className="sr-only">Retention schedule</caption>
-        <thead><tr><th scope="col">Data</th><th scope="col">Kept for</th><th scope="col">How it is deleted</th><th scope="col"><span className="sr-only">Edit</span></th></tr></thead>
-        <tbody>{view.retention.map((t) => editing === t.key
-          ? <tr key={t.key}><td colSpan={4}><RetentionForm t={t} onCancel={() => setEditing(null)}
-              onSave={async (n, reason) => { onChange(await saveRetention(n, reason)); setEditing(null); }} /></td></tr>
-          : <tr key={t.key}>
-              <th scope="row">{t.data}<br /><span className="muted">{t.where_kept}</span></th>
-              <td>
-                <span className={`pill ${!t.decided ? "warn" : t.enforced ? "ok" : ""}`}>{!t.decided ? "Not decided" : t.enforced ? "Enforced" : "Decided, not automated"}</span>
-                <br />{t.kept_for}<br /><span className="muted">{t.basis}</span>
-              </td>
-              <td>{t.how_deleted}</td>
-              <td>{view.can_manage && <button type="button" className="ghost" disabled={editing !== null} aria-label={`Edit retention for ${t.data}`} onClick={() => setEditing(t.key)}>Edit</button>}</td>
-            </tr>)}</tbody>
-      </table>
-    </main>
+      {tab === "closed" && <List id="dp-closed" label="Closed requests" items={view.closed} rowKey={(r) => r.id} empty="No closed requests." initialSort={{ key: "closed", dir: "desc" }}
+        search={(r) => [r.ref, r.requester, r.outcome, r.closed_by].join(" ")} searchHint="Search by person or outcome"
+        filters={[
+          { key: "kind", label: "Asked to", options: kinds(view.closed), test: (r, v) => r.kind === v },
+          { key: "status", label: "Outcome", options: optionsFrom(view.closed, (r) => r.status, (v) => STATUS[v as Request["status"]].text), test: (r, v) => r.status === v },
+        ]}
+        columns={[
+          { key: "kind", label: "Request", sort: (r) => KIND[r.kind], cell: (r) => <><strong>{KIND[r.kind]}</strong><span className="sub">{r.ref}, {r.requester}</span></> },
+          { key: "status", label: "Outcome", sort: (r) => r.status, cell: (r) => <><span className={`pill ${STATUS[r.status].pill}`}>{STATUS[r.status].text}</span>{r.outcome && <span className="sub">{r.outcome}</span>}</> },
+          { key: "closed", label: "Closed", sort: (r) => r.closed_on, cell: (r) => <>{fmtDay(r.closed_on)}<span className="sub">{r.closed_by}</span></> },
+          { key: "time", label: "Deadline", sort: (r) => (r.closed_on && r.closed_on <= r.due_on ? 1 : 0), cell: (r) => (r.closed_on && r.closed_on <= r.due_on ? "On time" : "Late") },
+        ]}
+        expand={(r) => <RequestBody r={r} view={{ ...view, can_manage: false }} onChange={onChange} />} />}
+      {tab === "retention" && <>
+        <p className="muted" style={{ marginBottom: 16 }}>How long each kind of data is kept, why, and how it is deleted. "Not decided" is a gap to close before a bank's risk review.</p>
+        <List id="retention" label="Retention schedule" items={view.retention} rowKey={(t) => t.key} empty="Nothing recorded."
+          search={(t) => [t.data, t.where_kept, t.kept_for, t.basis].join(" ")} searchHint="Search kinds of data"
+          filters={[{ key: "state", label: "State", options: optionsFrom(view.retention, (t) => state(t).text), test: (t, v) => state(t).text === v }]}
+          columns={[
+            { key: "data", label: "Data", sort: (t) => t.data, cell: (t) => <><strong>{t.data}</strong><span className="sub">{t.where_kept}</span></> },
+            { key: "state", label: "State", sort: (t) => state(t).text, cell: (t) => <span className={`pill ${state(t).pill}`}>{state(t).text}</span> },
+            { key: "kept", label: "Kept for", sort: (t) => t.kept_for, cell: (t) => <>{t.kept_for}<span className="sub">{t.basis}</span></> },
+            { key: "how", label: "How it is deleted", cell: (t) => t.how_deleted },
+          ]}
+          expand={view.can_manage ? (t, close) => <RetentionForm t={t} onCancel={close} onSave={async (n, reason) => { onChange(await saveRetention(n, reason)); close(); }} /> : undefined} />
+      </>}
+    </Page>
   );
 }
 
-function Case({ r, view, open, onToggle, onChange }: { r: Request; view: View; open: boolean; onToggle: () => void; onChange: (v: View) => void }) {
-  const due = deadline(r);
-  const panel = `dp-${r.id}`;
+function RequestBody({ r, view, onChange }: { r: Request; view: View; onChange: (v: View) => void }) {
   return (
-    <li className="case">
-      <button type="button" className="case-head" aria-expanded={open} aria-controls={panel} onClick={onToggle}>
-        <span><strong>{r.ref}</strong> · {KIND[r.kind]}<br /><span className="muted">{r.requester} · {CHANNEL[r.channel]} · received {fmtDay(r.received_on)}</span></span>
-        <span className="case-pills">
-          <span className={`pill ${due.pill}`}>{due.text}</span>
-          <span className={`pill ${r.identity_verified_on ? "ok" : "warn"}`}>{r.identity_verified_on ? "Identity checked" : "Identity not checked"}</span>
-          <span className={`pill ${STATUS[r.status].pill}`}>{STATUS[r.status].text}</span>
-        </span>
-      </button>
-      <div id={panel} hidden={!open} className="case-body">
-        <p>{r.summary}</p>
-        <p className="hint">Contact: {r.contact}{r.client_id ? ` · Borrower ${r.client_id}` : ""} · Owner: {r.owner ?? "nobody"} · Due {fmtDay(r.due_on)}</p>
-        <ol className="timeline" aria-label="What was done">
-          {r.events.map((e, i) => <li key={i}><time>{fmtWhen(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
-        </ol>
-        {view.can_manage && open && <Actions r={r} canClose={view.can_close} today={view.today} onChange={onChange} />}
-      </div>
-    </li>
+    <div className="stack">
+      <p>{r.summary}</p>
+      <Facts rows={[["Contact", r.contact], ["Borrower", r.client_id ? <a href={`#clients/${r.client_id}`}>Open the borrower</a> : null], ["Owner", r.owner ?? "Nobody"], ["Due", fmtDay(r.due_on)]]} />
+      <ol className="timeline" aria-label="What was done">
+        {r.events.map((e, i) => <li key={i}><time>{fmtWhen(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
+      </ol>
+      {view.can_manage && <Actions r={r} canClose={view.can_close} today={view.today} onChange={onChange} />}
+    </div>
   );
 }
 
@@ -166,7 +147,7 @@ function Actions({ r, canClose, today, onChange }: { r: Request; canClose: boole
   const choose = (a: Action) => { setErr(""); setText(""); if (NEEDS_TEXT[a]) setAction(a); else void run(a); };
   const minText = action === "note" ? 1 : action === "verify_identity" ? 3 : MIN;
   return (
-    <div className="case-actions">
+    <div className="stack">
       {!action && <div className="actions left">
         {needsIdentity && <button type="button" className="primary" disabled={busy} onClick={() => choose("verify_identity")}>Record identity check</button>}
         {r.status === "received" && !needsIdentity && <button type="button" className="primary" disabled={busy} onClick={() => choose("start")}>Start work</button>}
@@ -258,8 +239,8 @@ function RetentionForm({ t, onCancel, onSave }: { t: Retention; onCancel: () => 
         <div className="fld"><label htmlFor={id("how")}>How it is deleted</label><textarea id={id("how")} rows={2} maxLength={400} value={d.how_deleted} onChange={set("how_deleted")} /></div>
       </div>
       <div className="actions left">
-        <label><input type="checkbox" checked={d.decided} onChange={(e) => setD({ ...d, decided: e.target.checked })} /> The period is decided</label>
-        <label><input type="checkbox" checked={d.enforced} onChange={(e) => setD({ ...d, enforced: e.target.checked })} /> The system deletes it by itself</label>
+        <label className="check"><input type="checkbox" checked={d.decided} onChange={(e) => setD({ ...d, decided: e.target.checked })} /> The period is decided</label>
+        <label className="check"><input type="checkbox" checked={d.enforced} onChange={(e) => setD({ ...d, enforced: e.target.checked })} /> The system deletes it by itself</label>
       </div>
       <div className="fld"><label htmlFor={id("reason")}>Reason for this change</label>
         <textarea id={id("reason")} rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} /></div>

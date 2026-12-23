@@ -27,9 +27,10 @@ describe("Client information", () => {
       maker: "kj@ficium.net", checker: null, decision_note: null, created_at: "2026-12-22T10:00:00Z", expires_at: "2026-12-25T10:00:00Z", decided_at: null, version: 1, mine: false };
     const state: State = { actor: "pj@ficium.net", can: { change: true, approve: true }, history: [], requests: [req],
       settings: [item("phone", "Phone", "bid"), item("full_name", "Name", "bid")] };
-    const t = text(renderToStaticMarkup(<ClientInformation state={state} onState={() => undefined} />));
-    expect(t.indexOf("Name After the client accepts")).toBeLessThan(t.indexOf("Phone After the client accepts"));
-    expect(t).toContain("kj@ficium.net asked to change this to As soon as it is posted");
-    expect(t).toContain("It stays at Once the bank has bid");
+    const t = text(renderToStaticMarkup(<ClientInformation state={state} onState={() => undefined} tab="items" initiallyOpen="client_info.full_name" />));
+    expect(t.indexOf("Name Once the bank has bid")).toBeLessThan(t.indexOf("Phone Once the bank has bid"));
+    expect(t.indexOf("Name Once the bank has bid")).toBeGreaterThan(-1);
+    expect(t).toContain("kj@ficium.net asked to change this to “As soon as it is posted”");
+    expect(t).toContain("It stays “Once the bank has bid” until a second admin approves.");
   });
 });

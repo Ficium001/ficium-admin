@@ -5,6 +5,9 @@
  * report (or compliance's reason it is not needed) is recorded.
  */
 import { useEffect, useState } from "react";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, useTab } from "../ui/Page";
+import { useParts } from "../ui/route";
 import { load, openIncident, act, type Action, type ActInput, type Incident, type Kind, type NewIncident, type View } from "./api";
 
 const KIND: Record<Kind, string> = {
@@ -50,79 +53,55 @@ export default function IncidentsPage() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { load().then(setView).catch((e) => setError((e as Error).message)); }, []);
-  if (error && !view) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell wide"><p className="muted">Loading incidents…</p></main>;
-  return <IncidentsView view={view} onChange={setView} prefill={prefillFrom(window.location.hash)} />;
+  const parts = useParts();
+  if (!view) return <Pending id="incidents" error={error} />;
+  // "#incidents/new/<service>" (from Services) opens the form; its key makes a fresh one each time.
+  return <IncidentsView key={parts[1] === "new" ? parts[2] : ""} view={view} onChange={setView} prefill={prefillFrom(window.location.hash)} />;
 }
 
-export function IncidentsView({ view, onChange, prefill = null, initiallyOpen = null }: {
-  view: View; onChange: (v: View) => void; prefill?: string | null; initiallyOpen?: string | null;
+export function IncidentsView({ view, onChange, prefill = null, initiallyOpen = null, tab: asked }: {
+  view: View; onChange: (v: View) => void; prefill?: string | null; initiallyOpen?: string | null; tab?: string;
 }) {
+  const here = useTab("incidents");
+  const tab = asked ?? here;
   const [reporting, setReporting] = useState(prefill !== null && view.can_manage);
   const [openId, setOpenId] = useState<string | null>(initiallyOpen);
   const top = summary(view);
   const now = Date.parse(view.now);
+  const kinds = (l: Incident[]) => optionsFrom(l, (i) => i.kind, (v) => KIND[v as Kind]);
+  const severity = [1, 2, 3].map((n) => ({ value: String(n), label: SEVERITY[n]!.text }));
   return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>Incidents</h1>
-        <p className="who">Signed in as {view.actor}</p>
-      </header>
-      <p className="lead">
-        Outages, security events, failed changes and supplier failures: what happened, who is on it, what fixed it, and what
-        changes so it does not happen again. If personal data is involved, the Data Protection Commissioner must be told within
-        72 hours of noticing, unless it is unlikely to put anyone at risk.
-      </p>
-      <section className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}>
-        <p><strong>{top.text}</strong></p>
-        {view.can_manage && !reporting && <div className="actions left">
-          <button type="button" className="ghost" onClick={() => setReporting(true)}>Report an incident</button>
-        </div>}
-      </section>
-
+    <Page id="incidents" tab={tab} counts={{ open: view.open.length }}
+      actions={view.can_manage && !reporting && <button type="button" className="primary" onClick={() => setReporting(true)}>Report an incident</button>}>
+      {(top.tone !== "ok" || view.open.length > 0) && <p className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}><strong>{top.text}</strong></p>}
       {reporting && <ReportForm now={view.now} service={prefill} onCancel={() => setReporting(false)}
         onSave={async (n) => { const v = await openIncident(n); onChange(v); setReporting(false); setOpenId(v.open.find((i) => i.title === n.title.trim())?.id ?? null); }} />}
-
-      <h2 className="group">Open</h2>
-      {view.open.length === 0
-        ? <p className="muted">None.</p>
-        : <ul className="cases">{view.open.map((i) => {
-            const clock = breachClock(i, now);
-            const panel = `inc-${i.id}`;
-            const isOpen = openId === i.id;
-            return (
-              <li key={i.id} className="case">
-                <button type="button" className="case-head" aria-expanded={isOpen} aria-controls={panel} onClick={() => setOpenId(isOpen ? null : i.id)}>
-                  <span><strong>{i.ref}</strong> · {i.title}<br /><span className="muted">{KIND[i.kind]} · noticed {when(i.detected_at)}{i.owner ? ` · ${i.owner}` : ""}</span></span>
-                  <span className="case-pills">
-                    <span className={`pill ${SEVERITY[i.severity]!.pill}`}>{SEVERITY[i.severity]!.text}</span>
-                    {clock && <span className={`pill ${clock.pill}`}>{clock.text}</span>}
-                    <span className="pill">{STATUS[i.status]}</span>
-                  </span>
-                </button>
-                <div id={panel} hidden={!isOpen} className="case-body">
-                  <Detail i={i} />
-                  {view.can_manage && isOpen && <Actions i={i} view={view} onChange={onChange} />}
-                </div>
-              </li>
-            );
-          })}</ul>}
-
-      {view.closed.length > 0 && <>
-        <h2 className="group">Closed</h2>
-        <table className="table">
-          <caption className="sr-only">Closed incidents, most recent first</caption>
-          <thead><tr><th scope="col">Incident</th><th scope="col">Root cause</th><th scope="col">Duration</th></tr></thead>
-          <tbody>{view.closed.map((i) => (
-            <tr key={i.id}>
-              <th scope="row">{i.ref} · {i.title}<br /><span className="muted">{SEVERITY[i.severity]!.text} · {KIND[i.kind]}{i.personal_data ? " · personal data" : ""}</span></th>
-              <td>{i.root_cause}</td>
-              <td>{duration(i.started_at, i.resolved_at)}<br /><span className="muted">closed {when(i.closed_at)}</span></td>
-            </tr>
-          ))}</tbody>
-        </table>
-      </>}
-    </main>
+      {tab === "closed" ? (
+        <List id="incidents-closed" label="Closed incidents" items={view.closed} rowKey={(i) => i.id} empty="No closed incidents." initialSort={{ key: "closed", dir: "desc" }}
+          search={(i) => [i.ref, i.title, i.root_cause, i.impact].join(" ")} searchHint="Search by title or cause"
+          filters={[{ key: "severity", label: "Severity", options: severity, test: (i, v) => String(i.severity) === v }, { key: "kind", label: "Kind", options: kinds(view.closed), test: (i, v) => i.kind === v }]}
+          columns={[
+            { key: "title", label: "Incident", sort: (i) => i.title, cell: (i) => <><strong>{i.title}</strong><span className="sub">{i.ref}, {KIND[i.kind]}{i.personal_data ? ", personal data" : ""}</span></> },
+            { key: "severity", label: "Severity", sort: (i) => i.severity, cell: (i) => SEVERITY[i.severity]!.text },
+            { key: "cause", label: "Root cause", cell: (i) => i.root_cause },
+            { key: "lasted", label: "Lasted", cell: (i) => duration(i.started_at, i.resolved_at) },
+            { key: "closed", label: "Closed", sort: (i) => i.closed_at, cell: (i) => when(i.closed_at) },
+          ]}
+          expand={(i) => <Detail i={i} />} />
+      ) : (
+        <List id="incidents-open" label="Open incidents" items={view.open} rowKey={(i) => i.id} open={openId} empty="No open incidents."
+          search={(i) => [i.ref, i.title, i.impact, i.owner].join(" ")} searchHint="Search by title or owner"
+          filters={[{ key: "severity", label: "Severity", options: severity, test: (i, v) => String(i.severity) === v }, { key: "kind", label: "Kind", options: kinds(view.open), test: (i, v) => i.kind === v }]}
+          columns={[
+            { key: "title", label: "Incident", sort: (i) => i.title, cell: (i) => <><strong>{i.title}</strong><span className="sub">{i.ref}, {KIND[i.kind]}</span></> },
+            { key: "severity", label: "Severity", sort: (i) => i.severity, cell: (i) => { const clock = breachClock(i, now); return <span className="pills"><span className={`pill ${SEVERITY[i.severity]!.pill}`}>{SEVERITY[i.severity]!.text}</span>{clock && <span className={`pill ${clock.pill}`}>{clock.text}</span>}</span>; } },
+            { key: "status", label: "Status", sort: (i) => i.status, cell: (i) => STATUS[i.status] },
+            { key: "owner", label: "Owner", sort: (i) => i.owner, cell: (i) => i.owner ?? "Nobody" },
+            { key: "noticed", label: "Noticed", sort: (i) => i.detected_at, cell: (i) => when(i.detected_at) },
+          ]}
+          expand={(i) => <><Detail i={i} />{view.can_manage && <Actions i={i} view={view} onChange={onChange} />}</>} />
+      )}
+    </Page>
   );
 }
 
@@ -136,12 +115,10 @@ export function duration(from: string, to: string | null): string {
 
 function Detail({ i }: { i: Incident }) {
   return (
-    <>
+    <div className="stack">
       <p>{i.impact}</p>
-      <p className="hint">
-        Started {when(i.started_at)} · noticed {when(i.detected_at)}{i.mitigated_at ? ` · harm stopped ${when(i.mitigated_at)}` : ""}
-        {i.resolved_at ? ` · resolved ${when(i.resolved_at)}` : ""}{i.service_key ? ` · service ${i.service_key}` : ""} · owner {i.owner ?? "nobody"}
-      </p>
+      <Facts rows={[["Started", when(i.started_at)], ["Noticed", when(i.detected_at)], ["Harm stopped", i.mitigated_at ? when(i.mitigated_at) : null],
+        ["Resolved", i.resolved_at ? when(i.resolved_at) : null], ["Service", i.service_key], ["Owner", i.owner ?? "Nobody"]]} />
       {i.personal_data && (
         <p className="hint">
           Personal data involved. Commissioner: {i.breach_reported_at ? `told ${when(i.breach_reported_at)}` : i.breach_not_reported ? `not told (${i.breach_not_reported})` : `due by ${when(i.breach_due_at)}`}.
@@ -152,7 +129,7 @@ function Detail({ i }: { i: Incident }) {
       <ol className="timeline" aria-label="What happened">
         {i.events.map((e, n) => <li key={n}><time>{when(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
       </ol>
-    </>
+    </div>
   );
 }
 
@@ -193,9 +170,9 @@ function Actions({ i, view, onChange }: { i: Incident; view: View; onChange: (v:
   const openFollowUps = i.follow_ups.filter((x) => !x.done_at).length;
   const btn = (a: Action, label: string, show = true) => show && <button key={a} type="button" className="ghost" disabled={busy} onClick={() => choose(a)}>{label}</button>;
   return (
-    <div className="case-actions">
+    <div className="stack" style={{ marginTop: 16 }}>
       {i.follow_ups.length > 0 && <>
-        <h3 className="group">Follow-ups</h3>
+        <h3>Follow-ups</h3>
         <ul className="followups">{i.follow_ups.map((x) => (
           <li key={x.id}>
             <span>{x.done_at ? "✓ " : ""}{x.text}<br /><span className="muted">{x.owner || "No owner"}{x.due_on ? ` · due ${x.due_on}` : ""}{x.done_at ? ` · done ${when(x.done_at)} by ${x.done_by}` : ""}</span></span>

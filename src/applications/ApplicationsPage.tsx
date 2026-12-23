@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
-import { claims } from "../auth/client";
-import ChangeTable from "../shared/ChangeTable";
-import {
-  load, review, askProvision, approveProvision, rejectProvision, withdrawProvision, resendInvite,
-  type View, type Application, type ProvisionRequest, type Status, type Invite, type Admin,
-} from "./api";
+import { useState } from "react";
+import { load, review, askProvision, resendInvite, type Application, type Status, type Admin } from "./api";
+import { inviteText } from "./invites";
 import { bankHost, slugOk, suggestSlug } from "../shared/slug";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const LABEL: Record<Status, string> = {
@@ -16,124 +15,44 @@ const TYPE: Record<string, string> = {
   commercial_bank: "Commercial bank", fintech: "Fintech", micro_credit: "Micro-credit", leasing: "Leasing",
   insurance: "Insurance", cooperative: "Cooperative", other: "Other",
 };
-const inviteText = (i: Invite) => {
-  const who = i.email ? ` to ${i.email}` : " to the new admin";
-  return "error" in i ? `The invitation${who} was not sent: ${i.error}`
-    : i.email_sent ? `Invitation emailed${who}.` : `The login exists but the email${who} did not leave. Re-send it.`;
-};
+const TONE: Partial<Record<Status, string>> = { submitted: "warn", info_requested: "warn", approved: "ok", provisioned: "ok", rejected: "danger" };
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MAX_ADMINS = 10;
-/** Who a pending request creates: its admins list, or (older requests) contact + corrected second. */
-const requestAdmins = (r: ProvisionRequest): Admin[] | null => r.args.admins ?? null;
 /** The admins a provisioned application has, for re-sending invitations. */
 const createdAdmins = (a: Application): string[] => a.provisioned_admins?.map((x) => x.email)
   ?? [a.contact_email, a.second_admin_email].filter((e): e is string => !!e);
-const invitesText = (r: { invite: Invite; invites?: Invite[] }) => (r.invites ?? [r.invite]).map(inviteText).join(" ");
 
+/** Applications to join: open ones to review, closed ones for the record. Creating the bank is decided in Approvals. */
 export default function ApplicationsPage() {
-  const [which, setWhich] = useState<"open" | "closed">("open");
-  const [view, setView] = useState<View | null>(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const me = claims()?.email?.toLowerCase() ?? "";
-  const refresh = () => load(which).then((v) => { setView(v); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { setView(null); refresh(); }, [which]);
-
-  if (error && !view) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell"><p className="muted">Loading applications…</p></main>;
-
-  const pending = view.requests.filter((r) => r.status === "pending");
-  const waiting = (id: string) => pending.some((r) => r.target_key === id);
-
-  return (
-    <main className="shell">
-      <header className="top"><h1>Applications</h1><p className="who">Signed in as {me}</p></header>
-      <p className="lead muted">
-        Institutions apply here instead of registering; a new application appears as soon as it is sent.
-        Reviewing is one person; creating the bank and its administrators after the contract needs a second admin.
-      </p>
-      {notice && <p className="hint" role="status">{notice}</p>}
-
-      {pending.length > 0 && (
-        <section className="history">
-          <h2>Provisioning waiting for a second approver</h2>
-          <ul className="board">{pending.map((r) => (
-            <Pending key={r.id} r={r} mine={r.maker_email.toLowerCase() === me}
-              onDone={(msg) => { setNotice(msg ?? ""); refresh(); }} />))}</ul>
-        </section>
-      )}
-
-      <section className="history">
-        <div className="actions left" role="tablist" aria-label="Which applications">
-          {(["open", "closed"] as const).map((w) => (
-            <button key={w} role="tab" aria-selected={which === w} className={which === w ? "primary" : "ghost"}
-              onClick={() => setWhich(w)}>{w === "open" ? "Open" : "Closed"}</button>
-          ))}
-        </div>
-        {view.applications.length === 0 ? <p className="muted empty">No {which} applications.</p> : (
-          <ul className="board">
-            {view.applications.map((a) => (
-              <li key={a.request_id} className={`breaker ${a.status === "rejected" ? "off" : "on"}`}>
-                <button className="row-btn" aria-expanded={open === a.request_id}
-                  onClick={() => setOpen(open === a.request_id ? null : a.request_id)}>
-                  <span className="text">
-                    <strong>{a.institution_name}</strong>
-                    <span className="muted"> · {LABEL[a.status]} · {a.reference} · applied {fmt(a.verified_at ?? a.created_at)}</span>
-                  </span>
-                  <span aria-hidden>{open === a.request_id ? "−" : "+"}</span>
-                </button>
-                {open === a.request_id && (
-                  <Detail a={a} busy={waiting(a.request_id)} onDone={(msg) => { setNotice(msg ?? ""); refresh(); }} />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
-  );
+  const tab = useTab("applications") as "open" | "closed";
+  return <Applications key={tab} tab={tab} />;
 }
 
-function Pending({ r, mine, onDone }: { r: ProvisionRequest; mine: boolean; onDone: (msg?: string) => void }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const run = async (fn: () => Promise<string | undefined>) => {
-    setBusy(true); setErr("");
-    try { onDone(await fn()); } catch (e) { setErr((e as Error).message); setBusy(false); }
-  };
+function Applications({ tab }: { tab: "open" | "closed" }) {
+  const { data: view, error, reload } = useLoad(() => load(tab), [tab]);
+  const [notice, setNotice] = useState("");
+  if (!view) return <Pending id="applications" error={error} retry={reload} />;
+  const waiting = (id: string) => view.requests.some((r) => r.status === "pending" && r.target_key === id);
   return (
-    <li className="breaker on">
-      <div className="text">
-        <h2>Create {r.target_label}</h2>
-        <p>Contract {r.args.contract_reference} · {r.args.deployment_model}{r.args.portal_slug ? ` · signs in at ${bankHost(String(r.args.portal_slug))}` : ""} · asked by {r.maker_email} · {fmt(r.created_at)}</p>
-        {requestAdmins(r) ? (
-          <><p>Administrators ({requestAdmins(r)!.length}), each invited to set a password:</p>
-            <ul>{requestAdmins(r)!.map((x, i) => <li key={x.email}>{x.name} &lt;{x.email}&gt;{i === 0 ? " (primary)" : ""}</li>)}</ul></>
-        ) : r.args.second_admin_email && <p>Second admin corrected to {r.args.second_admin_name} &lt;{r.args.second_admin_email}&gt;</p>}
-        <p className="reason">“{r.reason}”</p>
-        <ChangeTable r={r} />
-      </div>
-      <div className="confirm">
-        {mine ? <p className="hint">You asked for this, so someone else must approve it.</p> : <>
-          <p className="consequence">Approving creates the bank (unapproved) and its {requestAdmins(r)?.length ?? 2} admin logins, then emails each admin a set-password link.</p>
-          <label htmlFor={`n-${r.id}`}>Note (required to reject)</label>
-          <textarea id={`n-${r.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-        </>}
-        {err && <p className="err" role="alert">{err}</p>}
-        <div className="actions">
-          {mine ? <button className="ghost" disabled={busy} onClick={() => run(async () => { await withdrawProvision(r); return undefined; })}>Withdraw</button> : <>
-            <button className="ghost" disabled={busy || note.trim().length < 10}
-              onClick={() => run(async () => { await rejectProvision(r, note.trim()); return undefined; })}>Reject</button>
-            <button className="primary" disabled={busy}
-              onClick={() => run(async () => invitesText(await approveProvision(r, note.trim())))}>
-              {busy ? "Working…" : "Approve and create"}
-            </button>
-          </>}
-        </div>
-      </div>
-    </li>
+    <Page id="applications" tab={tab}>
+      {notice && <p className="status ok" role="status">{notice}</p>}
+      <List id={`applications-${tab}`} label="Applications" items={view.applications} rowKey={(a) => a.request_id}
+        empty={tab === "open" ? "No open applications. A new one appears here as soon as it is sent." : "No closed applications."}
+        initialSort={{ key: "applied", dir: "desc" }}
+        search={(a) => [a.institution_name, a.reference, a.contact_name, a.contact_email, a.reg_number, a.country].join(" ")} searchHint="Search by name, reference or contact"
+        filters={[
+          { key: "status", label: "Status", options: optionsFrom(view.applications, (a) => a.status, (v) => LABEL[v as Status]), test: (a, v) => a.status === v },
+          { key: "type", label: "Type", options: optionsFrom(view.applications, (a) => a.institution_type, (v) => TYPE[v] ?? v), test: (a, v) => a.institution_type === v },
+        ]}
+        columns={[
+          { key: "name", label: "Institution", sort: (a) => a.institution_name, cell: (a) => <><strong>{a.institution_name}</strong><span className="sub">{TYPE[a.institution_type] ?? a.institution_type}, {a.country}</span></> },
+          { key: "status", label: "Status", sort: (a) => a.status, cell: (a) => <span className="pills"><span className={`pill ${TONE[a.status] ?? ""}`}>{LABEL[a.status]}</span>{waiting(a.request_id) && <span className="pill warn">Waiting for approval</span>}</span> },
+          { key: "ref", label: "Reference", sort: (a) => a.reference, cell: (a) => a.reference },
+          { key: "contact", label: "Applicant", sort: (a) => a.contact_name, cell: (a) => a.contact_name },
+          { key: "applied", label: "Applied", sort: (a) => a.verified_at ?? a.created_at, cell: (a) => fmt(a.verified_at ?? a.created_at) },
+        ]}
+        expand={(a, close) => <Detail a={a} busy={waiting(a.request_id)} onDone={(msg) => { setNotice(msg ?? ""); close(); void reload(); }} />} />
+    </Page>
   );
 }
 
@@ -152,19 +71,21 @@ function Detail({ a, busy, onDone }: { a: Application; busy: boolean; onDone: (m
     try { await review(a, to, ""); onDone(); } catch (e) { setErr((e as Error).message); setWorking(false); }
   };
   return (
-    <div className="confirm">
-      <p>{TYPE[a.institution_type] ?? a.institution_type} · {a.country}{a.regulator ? ` · regulated by ${regulatorLabel(a)}` : ""}{a.reg_number ? ` · reg. ${a.reg_number}` : ""}</p>
-      {a.website && <p>Website: {a.website}</p>}
-      <p>Applicant (first admin): {a.contact_name}{a.contact_role ? ` (${a.contact_role})` : ""} &lt;{a.contact_email}&gt;{a.contact_phone ? ` · ${a.contact_phone}` : ""}</p>
-      <p>Second admin: {a.second_admin_email ? <>{a.second_admin_name} &lt;{a.second_admin_email}&gt;</> : <em>not given yet (add it when creating the bank)</em>}</p>
-      {a.provisioned_admins && <p>Administrators created: {a.provisioned_admins.map((x) => `${x.name} <${x.email}>`).join(", ")}</p>}
+    <div className="stack">
+      <Facts rows={[
+        ["Type", TYPE[a.institution_type] ?? a.institution_type], ["Country", a.country], ["Regulated by", a.regulator ? regulatorLabel(a) : null],
+        ["Registration number", a.reg_number], ["Website", a.website],
+        ["Applicant (first admin)", <>{a.contact_name}{a.contact_role ? `, ${a.contact_role}` : ""}<span className="sub">{a.contact_email}{a.contact_phone ? `, ${a.contact_phone}` : ""}</span></>],
+        ["Second admin", a.second_admin_email ? <>{a.second_admin_name}<span className="sub">{a.second_admin_email}</span></> : "Not given yet: add it when creating the bank"],
+        ["Administrators created", a.provisioned_admins ? a.provisioned_admins.map((x) => `${x.name} <${x.email}>`).join(", ") : null],
+      ]} />
       {a.admin_domain_warning && <p className="err" role="note">Check: {a.admin_domain_warning}</p>}
       {a.message && <p className="reason">“{a.message}”</p>}
       {a.review_note && <p className="consequence">Last note: “{a.review_note}”</p>}
       {a.status === "provisioned" && <p>Provisioned {a.provisioned_at ? fmt(a.provisioned_at) : ""} under contract {a.contract_reference}.</p>}
       {err && <p className="err" role="alert">{err}</p>}
 
-      {busy ? <p className="hint">Provisioning for this application is waiting for a second admin.</p>
+      {busy ? <WaitingNote>Creating this bank is waiting for a second admin.</WaitingNote>
         : form === "provision" ? <Provision a={a} onCancel={() => setForm(null)} onDone={onDone} />
         : form ? <Note a={a} to={form} onCancel={() => setForm(null)} onDone={onDone} />
         : <div className="actions left">

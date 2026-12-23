@@ -15,8 +15,8 @@ const c = (over: Partial<Case> = {}): Case => ({
 const REG = { received: 0, resolved: 0, on_time: 0, upheld: 0, partly: 0, not_upheld: 0, referred: 0, by_category: {} };
 const view = (over: Partial<View> = {}): View => ({ actor: "kj@ficium.net", now: NOW, today: "2026-11-19", can_manage: true, can_resolve_complaint: true,
   open: [c()], closed: [], targets: [{ kind: "complaint", ack_hours: 48, resolve_days: 15, version: 0, updated_by: null, updated_at: NOW }], complaints_12m: REG, ...over });
-const render = (v: View, open: string | null = null) => renderToStaticMarkup(<CasesView view={v} onChange={() => undefined} initiallyOpen={open} />);
-const text = (v: View, open: string | null = null) => render(v, open).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const render = (v: View, open: string | null = null, tab = "open") => renderToStaticMarkup(<CasesView view={v} onChange={() => undefined} initiallyOpen={open} tab={tab} />);
+const text = (v: View, open: string | null = null, tab = "open") => render(v, open, tab).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("Complaints and cases page", () => {
   it("leads with missed deadlines and says how many open cases are complaints", () => {
@@ -28,7 +28,7 @@ describe("Complaints and cases page", () => {
   });
 
   it("shows each case with its kind and deadline, times in Mauritius", () => {
-    expect(text(view())).toMatch(/CASE-0001 · No bids after five days Bids · A\. Borrower · Email · received 18 Nov, 10:00 Complaint Answer due in 14 days/);
+    expect(text(view())).toMatch(/No bids after five days CASE-0001, Bids A\. Borrower Email, 18 Nov, 10:00 Complaint Answer due in 14 days/);
   });
 
   it("only compliance can answer a complaint; anyone managing can answer a question", () => {
@@ -40,13 +40,13 @@ describe("Complaints and cases page", () => {
   });
 
   it("shows the complaints register: on time, upheld, taken further, by subject", () => {
-    const t = text(view({ complaints_12m: { received: 4, resolved: 3, on_time: 2, upheld: 1, partly: 1, not_upheld: 1, referred: 1, by_category: { bids: 3, fees: 1 } } }));
+    const t = text(view({ complaints_12m: { received: 4, resolved: 3, on_time: 2, upheld: 1, partly: 1, not_upheld: 1, referred: 1, by_category: { bids: 3, fees: 1 } } }), null, "register");
     expect(t).toMatch(/Received 4 1 still open Answered on time 67% 2 of 3 answered Upheld 67% 1 fully, 1 partly, 1 not Taken further 1/);
     expect(t).toMatch(/Bids 3 Fees 1/);
   });
 
   it("shows targets as Ficium's own", () => {
-    const t = text(view());
+    const t = text(view(), null, "targets");
     expect(t).toMatch(/Complaint 48 hours 15 days/);
     expect(t).toContain("Ficium's own targets");
   });

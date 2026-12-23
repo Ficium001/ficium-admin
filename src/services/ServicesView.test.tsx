@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ServicesView, summary } from "./ServicesPage";
+import { About, ServicesView, summary } from "./ServicesPage";
 import type { Loaded, Result } from "./api";
 
 const noop = () => undefined;
@@ -18,10 +18,10 @@ const text = (s: Loaded, busy: string | null = null) =>
 describe("Services page", () => {
   it("shows each service's status, why, answer time and a test button", () => {
     const t = text(base);
-    expect(t).toMatch(/Sign-in service Railway · Sign-in service does things\..*Running Serving 2 signing keys\. 120 ms/);
+    expect(t).toMatch(/Sign-in service Railway Running Serving 2 signing keys\. 120 ms/);
     expect(t).toMatch(/Portal API .* Broken Could not be reached\. Report an incident 8\.0 s/);
     expect(t).toMatch(/Admin database .* Slow Answered a test query\. Slower than 2 s\. 2\.4 s/);
-    expect(t).toContain("Does not prove: Whether a sign-in works.");
+    expect(renderToStaticMarkup(<About s={base.services[0]!} r={undefined} />)).toContain("Whether a sign-in works.");
     const html = renderToStaticMarkup(<ServicesView state={base} busy={null} error="" onTest={noop} onTestAll={noop} />);
     expect(html.match(/aria-label="Test [^"]+"/g)).toEqual(['aria-label="Test Sign-in service"', 'aria-label="Test Portal API"', 'aria-label="Test Admin database"']);
   });
@@ -44,20 +44,22 @@ describe("Services page", () => {
     expect(text({ ...base, results: [] })).toMatch(/Sign-in service .* Unknown — —/);
   });
 
-  it("shows deploys in their own table, with a build log link only to GitHub or Railway", () => {
+  it("shows deploys in their own tab, with a build log link only to GitHub or Railway", () => {
     const state: Loaded = { ...base,
       services: [...base.services, svc("deploy_borrower_app", "Borrower app deploys"), svc("deploy_auth", "Sign-in service deploys")],
       results: [...base.results,
         { ...res("deploy_borrower_app", "down", "The deploy of commit 30669a5 failed."), link: "https://github.com/Ficium001/ficium/actions/runs/3" },
         { ...res("deploy_auth", "attention", "Token expired."), link: "https://evil.example/railway.com/x" }] };
-    const html = renderToStaticMarkup(<ServicesView state={state} busy={null} error="" onTest={noop} onTestAll={noop} />);
-    expect(html.match(/<table/g)).toHaveLength(2);
-    expect(html).toContain("Latest deploys");
-    expect(html).toContain('href="https://github.com/Ficium001/ficium/actions/runs/3"');
-    expect(html).not.toContain("evil.example");
+    const html = renderToStaticMarkup(<ServicesView state={state} busy={null} error="" onTest={noop} onTestAll={noop} tab="deploys" />);
+    expect(html).toContain("Borrower app deploys");
+    expect(html).not.toContain("Admin database");
+    expect(text(state)).not.toContain("Borrower app deploys");
+    const about = (n: number) => renderToStaticMarkup(<About s={state.services[n]!} r={state.results[n]} />);
+    expect(about(3)).toContain('href="https://github.com/Ficium001/ficium/actions/runs/3"');
+    expect(about(4)).not.toContain("evil.example");
     expect(html).toContain('href="#incidents/new/deploy_borrower_app"');
     expect(html).not.toContain('href="#incidents/new/identity"');
-    expect(text(state)).toMatch(/Sign-in service deploys .* Needs attention Token expired\./);
+    expect(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toMatch(/Sign-in service deploys .* Needs attention Token expired\./);
     expect(summary([res("a", "up"), res("b", "attention")]).text).toBe("1 service needs attention");
   });
 

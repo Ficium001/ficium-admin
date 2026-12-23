@@ -32,7 +32,7 @@ describe("Incidents page", () => {
 
   it("shows each open incident with severity, clock and status, times in Mauritius", () => {
     const t = text(view({ open: [breach] }), breach.id);
-    expect(t).toMatch(/INC-0001 · Borrower app deploys failing Failed change or deploy · noticed 19 Nov, 14:00 · kj@ficium\.net Severity 1 Tell the Commissioner within 70 h Investigating/);
+    expect(t).toMatch(/Borrower app deploys failing INC-0001, Failed change or deploy Severity 1 Tell the Commissioner within 70 h Investigating kj@ficium\.net 19 Nov, 14:00/);
     expect(t).toContain("Commissioner: due by 22 Nov, 14:00");
     expect(t).toContain("Reported to the Commissioner…");
   });

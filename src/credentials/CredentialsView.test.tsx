@@ -12,16 +12,16 @@ const entry = (over: Partial<Entry>): Entry => ({
   retired_at: null, version: 0, updated_at: "2026-11-19T10:00:00Z", updated_by: null, ...over,
 });
 const view = (items: Entry[], over: Partial<View> = {}): View => ({ actor: "kj@ficium.net", can_manage: true, today: "2026-11-19", items, retired: [], ...over });
-const text = (v: View) => renderToStaticMarkup(<CredentialsView view={v} editing={null} onEdit={() => undefined} onSave={noop} onRetire={noop} />)
+const text = (v: View) => renderToStaticMarkup(<CredentialsView view={v} editing={null} onEdit={() => undefined} onSave={noop} onRetire={noop} initiallyOpen={v.items[0]?.key} />)
   .replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("Keys and tokens page", () => {
   it("shows what each key is, where it is kept, and when to replace it", () => {
     const t = text(view([entry({ expires_on: "2026-11-17", due_on: "2026-11-17", days_left: -2, state: "expired" })]));
-    expect(t).toMatch(/GitHub token for borrower app builds Access token · Lets every Vercel build/);
+    expect(t).toMatch(/GitHub token for borrower app builds Access token .*Lets every Vercel build/);
     expect(t).toContain("GITHUB_TOKEN");
-    expect(t).toMatch(/Doppler, synced to Vercel \(borrower app\) Used by Borrower app builds/);
-    expect(t).toMatch(/17 Nov 2026 Expired 2 days ago expires 17 Nov 2026/);
+    expect(t).toMatch(/Doppler, synced to Vercel \(borrower app\) .*Used by Borrower app builds/);
+    expect(t).toMatch(/17 Nov 2026 Expired 2 days ago .*expires 17 Nov 2026/);
     expect(t).toContain("1 key or token has expired.");
   });
 
@@ -59,7 +59,7 @@ describe("Keys and tokens page", () => {
   });
 
   it("renders text from the register as text, never markup", () => {
-    const html = renderToStaticMarkup(<CredentialsView view={view([entry({ purpose: "<img src=x onerror=alert(1)>" })])} editing={null} onEdit={() => undefined} onSave={noop} onRetire={noop} />);
+    const html = renderToStaticMarkup(<CredentialsView view={view([entry({ label: "<img src=x onerror=alert(1)>" })])} editing={null} onEdit={() => undefined} onSave={noop} onRetire={noop} />);
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 });

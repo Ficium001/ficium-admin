@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import type { CatalogQuestion, QuestionType } from "./schema";
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -44,18 +46,22 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
   const id = (f: string) => `q${n}-${f}`;
   const system = q.type === "amount" || q.type === "term" || q.type === "financing" || q.type === "choices";
 
+  // A saved question starts folded; a new one starts open.
+  const [open, setOpen] = useState(!q.question);
+
   return (
     <li className="panel">
       <div className="row">
-        <div className="text"><h2>{n}. {q.question || "(no question yet)"}</h2>
-          <p className="muted">{TYPE_LABEL[q.type]}{!system && <> · field <code>{q.key}</code></>}</p></div>
+        <button type="button" className="row-open" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronRight size={16} className="chev" aria-hidden="true" />
+          <span><strong>{n}. {q.question || "(no question yet)"}</strong>
+            <span className="sub">{TYPE_LABEL[q.type]}{!system && <>, field <code>{q.key}</code></>}</span></span></button>
         <div className="actions">
           <button className="ghost" onClick={() => onMove(-1)} disabled={first} aria-label={`Move question ${n} up`}>↑</button>
           <button className="ghost" onClick={() => onMove(1)} disabled={last} aria-label={`Move question ${n} down`}>↓</button>
           <button className="ghost destructive-ghost" onClick={onRemove}>Remove</button>
         </div>
       </div>
-      <div className="form">
+      {open && <div className="form">
         <div className="two">
           <div className="fld"><label htmlFor={id("type")}>Kind of question</label>
             <select id={id("type")} value={q.type} disabled={locked}
@@ -148,7 +154,7 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
             )}
           </>
         )}
-      </div>
+      </div>}
     </li>
   );
 }

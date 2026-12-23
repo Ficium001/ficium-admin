@@ -4,6 +4,8 @@
  * The borrower app counts; this page only shows totals (no borrower, request or bank is named).
  */
 import { useEffect, useState } from "react";
+import List from "../ui/List";
+import Page, { Fold, Pending, useTab } from "../ui/Page";
 import { load, type Days, type Loaded, type Marketplace, type Spread, type Week } from "./api";
 
 const WINDOWS: { days: Days; label: string }[] = [
@@ -57,96 +59,81 @@ export default function MarketplacePage() {
       .finally(() => { if (live) setBusy(false); });
     return () => { live = false; };
   }, [days]);
-  if (error && !state) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell wide"><p className="muted">Counting requests and bids…</p></main>;
+  if (!state) return <Pending id="marketplace" error={error} />;
   return <MarketplaceView state={state} days={days} busy={busy} error={error} onDays={setDays} />;
 }
 
 /** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
-export function MarketplaceView({ state, days, busy, error, onDays }: {
-  state: Loaded; days: Days; busy: boolean; error: string; onDays: (d: Days) => void;
+export function MarketplaceView({ state, days, busy, error, onDays, tab: asked }: {
+  state: Loaded; days: Days; busy: boolean; error: string; onDays: (d: Days) => void; tab?: string;
 }) {
+  const here = useTab("marketplace");
+  const tab = asked ?? here;
   const m = state.marketplace;
   const f = m.funnel;
   const now = liquidity(m);
   const label = WINDOWS.find((w) => w.days === days)?.label ?? `${days} days`;
   return (
-    <main className="shell wide" aria-busy={busy}>
-      <header className="top">
-        <h1>Marketplace</h1>
-        <p className="who">Signed in as {state.actor}</p>
-      </header>
-      <p className="lead">
-        Whether borrowers' requests get bids, how fast, and how many become deals. Counted by the borrower app: totals
-        only, no borrower or bank is named.
-      </p>
-
-      <section className={`status ${now.tone}`} role={now.tone === "danger" ? "alert" : "status"}>
-        <p><strong>Right now.</strong> {now.text}</p>
-      </section>
-
-      <div className="segmented" role="group" aria-label="Period">
+    <Page id="marketplace" tab={tab} actions={
+      <div className="segmented" role="group" aria-label="Period" aria-busy={busy}>
         {WINDOWS.map((w) => (
           <button key={w.days} type="button" className="ghost" aria-pressed={w.days === days} disabled={busy && w.days !== days}
             onClick={() => onDays(w.days)}>{w.label}</button>
         ))}
-      </div>
+      </div>}>
+      {tab === "overview" && <p className={`status ${now.tone}`} role={now.tone === "danger" ? "alert" : "status"}><strong>Right now.</strong> {now.text}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-
-      {f.posted === 0
-        ? <p className="muted">No requests were posted in the last {label}.</p>
+      {f.posted === 0 ? <p className="empty-box">No requests were posted in the last {label}.</p>
+        : tab === "products" ? <Products rows={m.by_product} />
         : <>
-          <h2 className="group">Requests posted in the last {label}</h2>
-          <ol className="funnel" aria-label="From request to deal">
-            <Step label="Posted" n={f.posted} of={f.posted} note={f.relisted ? `${int(f.relisted)} of them relisted` : ""} />
-            <Step label="Got at least one bid" n={f.with_bid} of={f.posted} note={pct(f.with_bid, f.posted) + " of posted"} />
-            <Step label="Accepted by the borrower" n={f.accepted} of={f.posted} note={pct(f.accepted, f.posted) + " of posted"} />
-          </ol>
-          {f.accepted > 0 && (
-            <p className="hint">
-              The bank declined {int(f.bank_declined)} of the {int(f.accepted)} accepted ({pct(f.bank_declined, f.accepted)}) after
-              seeing who the borrower was.
-            </p>
-          )}
-
           <dl className="stat-row">
             <Figure term="Time to first bid" value={hours(m.hours_to_first_bid.median)} sub={spread(m.hours_to_first_bid)} />
             <Figure term="Time to acceptance" value={hours(m.hours_to_acceptance.median)} sub={spread(m.hours_to_acceptance)} />
             <Figure term="Bids per request" value={f.bids_per_request_with_bid == null ? "—" : String(f.bids_per_request_with_bid)} sub="among requests that got any" />
             <Figure term="Amount accepted" value={mur(f.accepted_amount)} sub={`of ${mur(f.requested_amount)} requested`} />
           </dl>
-
-          <Weekly weeks={m.weekly} />
-
-          <h2 className="group">By product</h2>
-          <table className="table">
-            <caption className="sr-only">Requests by product</caption>
-            <thead><tr><th scope="col">Product</th><th scope="col" className="num">Posted</th><th scope="col" className="num">Got a bid</th>
-              <th scope="col" className="num">Accepted</th><th scope="col" className="num">Requested</th></tr></thead>
-            <tbody>{m.by_product.map((p) => (
-              <tr key={p.product}>
-                <th scope="row">{product(p.product)}</th>
-                <td className="num">{int(p.posted)}</td>
-                <td className="num">{int(p.with_bid)} <span className="muted">({pct(p.with_bid, p.posted)})</span></td>
-                <td className="num">{int(p.accepted)}</td>
-                <td className="num">{mur(p.requested_amount)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-
-          <h2 className="group">Where they are now</h2>
-          <table className="table">
-            <caption className="sr-only">Requests by current status</caption>
-            <tbody>{STATUS_ORDER.filter((s) => m.status[s]).map((s) => (
-              <tr key={s}><th scope="row">{STATUS_LABEL[s]}</th><td className="num">{int(m.status[s]!)}</td></tr>
-            ))}</tbody>
-          </table>
+          <Fold title={`From request to deal, last ${label}`}>
+            <ol className="funnel" aria-label="From request to deal">
+              <Step label="Posted" n={f.posted} of={f.posted} note={f.relisted ? `${int(f.relisted)} of them relisted` : ""} />
+              <Step label="Got at least one bid" n={f.with_bid} of={f.posted} note={pct(f.with_bid, f.posted) + " of posted"} />
+              <Step label="Accepted by the borrower" n={f.accepted} of={f.posted} note={pct(f.accepted, f.posted) + " of posted"} />
+            </ol>
+            {f.accepted > 0 && (
+              <p className="hint">
+                The bank declined {int(f.bank_declined)} of the {int(f.accepted)} accepted ({pct(f.bank_declined, f.accepted)}) after
+                seeing who the borrower was.
+              </p>
+            )}
+          </Fold>
+          {m.weekly.length > 1 && <Fold title="Requests posted each week"><Weekly weeks={m.weekly} /></Fold>}
+          <Fold title="Where they are now" open={false}>
+            <table className="table">
+              <caption className="sr-only">Requests by current status</caption>
+              <tbody>{STATUS_ORDER.filter((x) => m.status[x]).map((x) => (
+                <tr key={x}><th scope="row">{STATUS_LABEL[x]}</th><td className="num">{int(m.status[x]!)}</td></tr>
+              ))}</tbody>
+            </table>
+          </Fold>
         </>}
-      <p className="hint">
+      <p className="hint" style={{ marginTop: 20 }}>
         A bid counts once it reaches the borrower app, even if the bank later withdraws it. Times run from when the request
         was posted. Counted at {m.generated_at ? new Date(m.generated_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—"}.
       </p>
-    </main>
+    </Page>
+  );
+}
+
+function Products({ rows }: { rows: Marketplace["by_product"] }) {
+  return (
+    <List id="market-products" label="By product" items={rows} rowKey={(p) => p.product} empty="No products." initialSort={{ key: "posted", dir: "desc" }}
+      search={(p) => product(p.product)} searchHint="Search products"
+      columns={[
+        { key: "product", label: "Product", sort: (p) => product(p.product), cell: (p) => <strong>{product(p.product)}</strong> },
+        { key: "posted", label: "Posted", num: true, sort: (p) => p.posted, cell: (p) => int(p.posted) },
+        { key: "bid", label: "Got a bid", num: true, sort: (p) => (p.posted ? p.with_bid / p.posted : 0), cell: (p) => `${int(p.with_bid)} (${pct(p.with_bid, p.posted)})` },
+        { key: "accepted", label: "Accepted", num: true, sort: (p) => p.accepted, cell: (p) => int(p.accepted) },
+        { key: "amount", label: "Requested", num: true, sort: (p) => p.requested_amount, cell: (p) => mur(p.requested_amount) },
+      ]} />
   );
 }
 
@@ -170,12 +157,10 @@ function Figure({ term, value, sub }: { term: string; value: string; sub: string
 
 /** Requests posted per week: one series, so no legend; each bar says its numbers on hover and to screen readers. */
 function Weekly({ weeks }: { weeks: Week[] }) {
-  if (weeks.length < 2) return null;
   const max = Math.max(1, ...weeks.map((w) => w.posted));
   const say = (w: Week) => `Week of ${weekOf(w.week)}: ${int(w.posted)} posted, ${int(w.with_bid)} got a bid, ${int(w.accepted)} accepted`;
   return (
-    <section aria-labelledby="mkt-weekly">
-      <h2 className="group" id="mkt-weekly">Requests posted each week</h2>
+    <>
       <div className="weekly" role="list">
         {weeks.map((w) => (
           <div key={w.week} className="weekly-col" role="listitem" title={say(w)} aria-label={say(w)} tabIndex={0}>
@@ -194,6 +179,6 @@ function Weekly({ weeks }: { weeks: Week[] }) {
           ))}</tbody>
         </table>
       </details>
-    </section>
+    </>
   );
 }
