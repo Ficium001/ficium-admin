@@ -391,3 +391,16 @@ details.history ul { margin: 10px 0 0; padding-left: 18px; color: var(--slate); 
 
 /* One-line fields inside a change form match its text areas. */
 .confirm :is(input[type="text"], select) { font: inherit; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cdd2dd; border-radius: 8px; background: var(--surface); color: var(--ink); }
+
+/* Products a bank may bid on: tick list, two columns when there is room. */
+.products { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
+.products .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; }
+.products h3 { margin: 0; font-size: 0.95rem; }
+.products ul { list-style: none; margin: 8px 0 0; padding: 0; border: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.history .products li { margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--panel); }
+.history .products li::before { content: none; }
+.history .products li.changed { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.products li label { display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 12px; min-height: 44px; cursor: pointer; font-weight: 600; }
+.products[disabled] li label { cursor: default; }
+.products input { width: 18px; height: 18px; flex: none; margin: 0; }
+.products small { display: block; font-weight: 400; color: var(--steel); }
