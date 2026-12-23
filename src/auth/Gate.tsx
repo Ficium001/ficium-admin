@@ -16,7 +16,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
 
 /**
  * One button: the passkey is asked for on Keycloak's page; account set-up and passkey
- * registration happen there too. After signing in you return to the page you asked for.
+ * registration happen there too. Signing in opens Home.
  */
 export default function Gate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"loading" | "out" | "in">("loading");
