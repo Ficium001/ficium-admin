@@ -52,5 +52,6 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0020_four_eyes_locks", checksum: "a267f5eb9ac2ad282ab9d465e1bb2042b26d43ce6af153fb4b2ca321248aa3b3" },
     { version: "0021_country_settings", checksum: "8c7edebad6fa69947524435d5803580034aafc35959ca6548a58d9c3293f1535" },
     { version: "0022_anonymous_bids", checksum: "bd93f9df581721874aa3b2837b18c89a56e474f8c39f460ec5009effa1ce4131" },
+    { version: "0023_bank_products", checksum: "e578bd6581410d3692f88ade41b2d515df811bb538e6601dcf0a71ef689b6716" },
   ],
 };

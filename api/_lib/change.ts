@@ -40,6 +40,7 @@ type DocType = {
   applies_to: string[] | null; sort_order: number; retired_at: string | null;
 };
 
+type Product = { code: string; label: string; active: boolean; enabled: boolean };
 type Country = { country: string; name: string; apr_label: string; apr_note: string; apr_method: string };
 /** Plain words for the two ways of working out a yearly cost. */
 const APR_METHOD: Record<string, string> = {
@@ -75,6 +76,8 @@ async function institution(portal: PortalCall, actor: string, iid: string): Prom
   return i;
 }
 
+const productCodes = (args: Record<string, unknown>) => [...(args.enable as string[]), ...(args.disable as string[])];
+
 /** The state that matters to this op, read from the portal. Deterministic: same portal state, same JSON. */
 export async function snapshot(op: string, args: Record<string, unknown>, portal: PortalCall, actor: string): Promise<Snapshot> {
   switch (op) {
@@ -94,6 +97,14 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
     case "institution.set_anonymous_bids": {
       const s = (await portal("query", { op: "marketplace.settings", args: {} }, actor)) as { anonymous_bids_allowed: boolean };
       return { anonymous_bids_allowed: s.anonymous_bids_allowed };
+    }
+    case "institution.set_products": {
+      const all = (await portal("query", { op: "institution.products", args: { institution_id: args.institution_id } }, actor)) as Product[];
+      return { products: productCodes(args).map((code) => {
+        const p = all.find((x) => x.code === code);
+        if (!p) throw new ChangeError(`The product ${code} was not found in the portal`);
+        return { code, label: p.label, active: p.active, enabled: p.enabled };
+      }) };
     }
     case "institution.move_to_own_realm": {
       const i = await institution(portal, actor, String(args.institution_id));
@@ -161,6 +172,14 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
       return [{ field: "Sign-in", before: "Ficium's shared sign-in", after: `${a("portal_slug")}${process.env.BANK_HOST_SUFFIX || ".portal.ficium.net"} (own rules)` },
               { field: "Users", before: `${s.active_members} active`,
                 after: "Each emailed to set a new password and second factor; old sign-ins stop" }];
+    case "institution.set_products": {
+      const off = (args.disable as string[]).length > 0;
+      return [
+        ...(s.products as Product[]).map((p) => ({ field: p.label, before: p.enabled ? "On" : "Off",
+          after: (args.enable as string[]).includes(p.code) ? "On" : "Off" })),
+        ...(off ? [{ field: "Offers already made", before: null, after: "Stay open to clients, but can't be improved while the product is off" }] : []),
+      ];
+    }
     case "institution.invite_admin":
       return [{ field: "Active users", before: String(s.active_members), after: String(s.active_members) },
               { field: "First administrator", before: "None", after: `${a("full_name")} (${a("email")})` }];
@@ -279,6 +298,13 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   }
   if (op === "market.set" && ["apr_label", "apr_note", "apr_method"].every((k) => before[k] === args[k])) {
     throw new ChangeError("Nothing would change");
+  }
+  if (op === "institution.set_products") {
+    for (const p of before.products as Product[]) {
+      const on = (args.enable as string[]).includes(p.code);
+      if (p.enabled === on) throw new ChangeError(`${p.label} is already ${on ? "on" : "off"} for this bank`);
+      if (on && !p.active) throw new ChangeError(`${p.label} is no longer offered on Ficium`);
+    }
   }
   if (op === "four_eyes.lock" && before.ficium_locked) throw new ChangeError("Ficium has already locked this control for this bank");
   if (op === "four_eyes.unlock" && !before.ficium_locked) throw new ChangeError("This control isn't locked for this bank");

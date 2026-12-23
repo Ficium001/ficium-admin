@@ -3,6 +3,7 @@ import { claims } from "../auth/client";
 import { load, loadControls, ask, approve, reject, withdraw, type View, type Institution, type ChangeRequest, type Module, type Control } from "./api";
 import { bankHost, slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
+import Products from "./Products";
 import Decisions from "../shared/Decisions";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -16,6 +17,7 @@ const describe = (r: ChangeRequest) =>
   : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
   : r.op === "institution.set_anonymous_bids" ? `Switch anonymous bids ${r.args.allowed ? "on" : "off"} for every bank`
   : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
+  : r.op === "institution.set_products" ? `Products for ${r.target_label}`
   : r.op === "four_eyes.lock" ? `Lock four-eyes on: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
   : r.op === "four_eyes.unlock" ? `Unlock four-eyes: ${r.target_label.split(":")[0]}, ${String(r.args.category)}`
   : `${r.target_label} → ${String(r.args.status)} (${String(r.args.plan_tier ?? "standard")})${r.args.valid_to ? ` until ${day(String(r.args.valid_to))}` : ""}`;
@@ -34,8 +36,8 @@ export default function InstitutionsPage() {
 
   const pending = view.requests.filter((r) => r.status === "pending");
   const decided = view.requests.filter((r) => r.status !== "pending").slice(0, 30);
-  // A pending lock change holds up only that control (its own row in Controls), not the bank.
-  const waitingFor = (key: string) => pending.some((r) => !r.op.startsWith("four_eyes.")
+  // A pending lock or product change holds up only its own section, not the bank.
+  const waitingFor = (key: string) => pending.some((r) => !r.op.startsWith("four_eyes.") && r.op !== "institution.set_products"
     && (r.target_key === key || r.target_key.startsWith(`${key}:`)));
   const lockWaiting = (iid: string) => new Set(pending.filter((r) => r.op.startsWith("four_eyes.")
     && String(r.args.institution_id) === iid).map((r) => String(r.args.category)));
@@ -66,12 +68,13 @@ export default function InstitutionsPage() {
                 <button className="row-btn" aria-expanded={open === i.institution_id} onClick={() => setOpen(open === i.institution_id ? null : i.institution_id)}>
                   <span className="text">
                     <strong>{i.name}</strong>
-                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s) · bids {i.bid_disclosure !== "anonymous" ? "named" : view.anonymous_bids === false ? "named (anonymous bids are off)" : "anonymously"}</span>
+                    <span className="muted"> · {i.onboarding_stage} · {i.active_members} active user{i.active_members === 1 ? "" : "s"} · {i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length} module(s){i.products_on == null ? "" : ` · ${i.products_on || "no"} product${i.products_on === 1 ? "" : "s"}`} · bids {i.bid_disclosure !== "anonymous" ? "named" : view.anonymous_bids === false ? "named (anonymous bids are off)" : "anonymously"}</span>
                   </span>
                   <span aria-hidden>{open === i.institution_id ? "−" : "+"}</span>
                 </button>
                 {open === i.institution_id && <>
                   <Detail inst={i} catalog={view.catalog} busy={waitingFor(i.institution_id)} onDone={refresh} />
+                  <Products inst={i} waiting={pending.some((r) => r.op === "institution.set_products" && r.args.institution_id === i.institution_id)} onDone={refresh} />
                   <Controls inst={i} waiting={lockWaiting(i.institution_id)} onDone={refresh} />
                 </>}
               </li>

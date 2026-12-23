@@ -6,7 +6,10 @@ export type Institution = {
   institution_id: string; name: string; legal_name: string; institution_type: string; country: string;
   onboarding_stage: string; approved: boolean; approved_at: string | null; suspended_at: string | null;
   suspension_reason: string | null; primary_contact_name: string | null; primary_contact_email: string | null;
-  created_at: string; active_members: number; active_admins?: number; entitlements: Entitlement[];
+  created_at: string; active_members: number; active_admins?: number;
+  /** Products it may bid on. */
+  products_on?: number;
+  entitlements: Entitlement[];
   bid_disclosure?: "named" | "anonymous";
   /** Its own sign-in (ADR 0009); null while it still uses Ficium's shared sign-in. */
   portal_slug?: string | null; keycloak_realm?: string | null;
@@ -16,6 +19,7 @@ export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
     | "institution.set_bid_disclosure" | "institution.set_anonymous_bids"
     | "institution.move_to_own_realm"
+    | "institution.set_products"
     | "four_eyes.lock" | "four_eyes.unlock"
     | "market.set"
     | "institution.provision";   // shown here once decided (created on the Applications page)
@@ -44,13 +48,21 @@ export type Control = {
   enabled: boolean;
 };
 
+/** A product and whether one bank may bid on it. */
+export type BankProduct = {
+  code: string; label: string; pricing: "instalment_loan" | "revolving" | "pays_customer";
+  active: boolean; enabled: boolean; has_limits: boolean; live_offers: number;
+};
+
 export const load = () => call<View>();
-export async function loadControls(institutionId: string): Promise<Control[]> {
-  const r = await apiFetch(`/api/institutions?view=controls&institution_id=${encodeURIComponent(institutionId)}`);
+async function ofBank<T>(view: "controls" | "products", institutionId: string): Promise<T> {
+  const r = await apiFetch(`/api/institutions?view=${view}&institution_id=${encodeURIComponent(institutionId)}`);
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
-  return (body as { controls: Control[] }).controls;
+  return body[view] as T;
 }
+export const loadControls = (institutionId: string) => ofBank<Control[]>("controls", institutionId);
+export const loadProducts = (institutionId: string) => ofBank<BankProduct[]>("products", institutionId);
 /** A country's wording for the yearly cost of a loan, as portal-api reports it (db/111). */
 export type Country = {
   country: string; name: string; currency: string; status: "live" | "draft";
