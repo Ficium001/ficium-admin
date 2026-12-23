@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { load, decide, reorder, type ProductRow, type Request, type State } from "./api";
+import History, { type Entry } from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
+import { go, useParts } from "../ui/route";
+import { load, reorder, type ProductRow, type State } from "./api";
+import { describe, mur } from "./describe";
 import { ProductEditor, typeName } from "./ProductEditor";
 import { QuizEditor } from "./QuizEditor";
-import type { CatalogProduct } from "./schema";
 
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const mur = (n: number) => `MUR ${new Intl.NumberFormat("en-MU").format(n)}`;
 const ACTIONS: Record<string, string> = {
   "catalog.product_saved": "saved", "catalog.product_deleted": "deleted", "catalog.reordered": "reordered the products",
   "catalog.quiz_saved": "changed the quiz", "catalog.change_requested": "asked for approval",
@@ -14,171 +17,76 @@ const ACTIONS: Record<string, string> = {
   "catalog.change_expired": "expired",
 };
 
+const BACK = { href: "#products", label: "Products" };
+
 /**
- * Setup > Products: every product a borrower can ask for, its limits and
+ * Marketplace > Products: every product a borrower can ask for, its limits and
  * questions, and the "Not sure what fits?" quiz. Changes reach the app within a
  * minute. Switching a product on, or widening its limits, needs a second admin.
  */
 export default function ProductsPage() {
-  const [state, setState] = useState<State | null>(null);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<string | "new" | "quiz" | null>(null);
+  const tab = useTab("products");
+  const parts = useParts();
+  const { data: state, setData, error, reload } = useLoad(load);
   const [ordering, setOrdering] = useState<string[] | null>(null);
-
-  useEffect(() => { load().then(setState).catch((e) => setError(e.message)); }, []);
-
-  if (error && !state) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell"><p className="muted">Loading products…</p></main>;
-
-  const pending = state.requests.filter((r) => r.status === "pending");
-  const closed = state.requests.filter((r) => r.status !== "pending");
-  const saved = (s: State) => { setState(s); setEditing(null); setError(""); };
+  if (!state) return <Pending id="products" error={error} retry={reload} />;
   const row = (code: string) => state.products.find((p) => p.code === code);
 
-  if (editing === "quiz") return <main className="shell"><QuizEditor state={state} onSaved={saved} onCancel={() => setEditing(null)} /></main>;
-  if (editing) return (
-    <main className="shell">
-      <ProductEditor key={editing} row={editing === "new" ? null : row(editing) ?? null} state={state}
-        onSaved={saved} onCancel={() => setEditing(null)} />
-    </main>
+  // "#products/edit/<code>", "#products/new", "#products/quiz/edit": each form is a page of its own.
+  const editing = parts[1] === "edit" ? row(parts[2] ?? "") : undefined;
+  const save = (to: string) => (s: State) => { setData(s); go(to); };
+  if (editing || parts[1] === "new") return (
+    <Page id="products" back={BACK} title={editing ? editing.doc.label : "New product"} about={editing ? "Its limits, and the questions it asks." : "It stays off until a second admin switches it on."}>
+      <ProductEditor key={editing?.code ?? "new"} row={editing ?? null} state={state} onSaved={save("products")} onCancel={() => go("products")} />
+    </Page>
+  );
+  if (parts[1] === "quiz" && parts[2] === "edit") return (
+    <Page id="products" back={{ href: "#products/quiz", label: "Quiz" }} title="Edit the quiz"><QuizEditor state={state} onSaved={save("products/quiz")} onCancel={() => go("products/quiz")} /></Page>
   );
 
+  const waiting = (code: string) => state.requests.find((r) => r.status === "pending" && r.code === code);
   return (
-    <main className="shell">
-      <header className="page-head">
-        <h1>Products</h1>
-        <p className="muted">What borrowers can ask for, the questions each product asks, and the quiz.
-          Changes reach the app within a minute. Switching a product on, or widening its limits, needs a second admin.
-          Catalogue version {state.published_version}.</p>
-      </header>
-      {error && <p className="fatal" role="alert">{error}</p>}
-
-      {pending.length > 0 && (
-        <section className="history">
-          <h2>Waiting for approval</h2>
-          <ul className="board">
-            {pending.map((r) => <Waiting key={r.id} r={r} canApprove={state.can.approve} onDone={setState} />)}
-          </ul>
-        </section>
-      )}
-
-      <section className="history">
-        <div className="row">
-          <h2>Products, in the order borrowers see them</h2>
-          {state.can.change && !ordering && (
-            <div className="actions">
-              <button className="ghost" onClick={() => setOrdering(state.products.map((p) => p.code))}>Change order</button>
-              <button className="primary" onClick={() => setEditing("new")}>New product</button>
-            </div>
-          )}
-        </div>
-        {ordering
-          ? <Reorder codes={ordering} rows={state.products} onChange={setOrdering}
-              onDone={(s) => { setOrdering(null); if (s) setState(s); }} />
-          : (
-            <table className="table">
-              <thead><tr><th>Product</th><th>Type</th><th className="num">Amount</th><th className="num">Term</th><th>Questions</th><th></th></tr></thead>
-              <tbody>
-                {state.products.map((r) => {
-                  const p = r.doc;
-                  const waiting = pending.some((x) => x.code === r.code);
-                  return (
-                    <tr key={r.code}>
-                      <td><strong>{p.label}</strong> <span className={`pill ${p.active ? "ok" : ""}`}>{p.active ? "Offered" : "Off"}</span>
-                        {waiting && <span className="pill warn">Waiting</span>}
-                        <div className="muted">{p.code}{p.aliases.length > 0 && <> · links: {p.aliases.join(", ")}</>}</div></td>
-                      <td>{typeName(p.productType)}</td>
-                      <td className="num">{mur(p.minAmount)} – {mur(p.maxAmount)}</td>
-                      <td className="num">{p.minTerm}–{p.maxTerm} mo</td>
-                      <td>{p.questions.length}</td>
-                      <td>{state.can.change && !waiting && <button className="ghost" onClick={() => setEditing(r.code)}>Edit</button>}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-      </section>
-
-      <section className="history">
-        <div className="row">
-          <h2>"Not sure what fits?" quiz {state.quiz.doc.enabled ? <span className="pill ok">On</span> : <span className="pill">Off</span>}</h2>
-          {state.can.change && <div className="actions"><button className="ghost" onClick={() => setEditing("quiz")}>Edit quiz</button></div>}
-        </div>
-        <p className="muted">{state.quiz.doc.questions.length} questions · results: {state.quiz.doc.buckets.map((b) =>
-          `${b.label} (${b.products.map((c) => row(c)?.doc.label ?? c).join(", ")})`).join("; ")}</p>
-      </section>
-
-      {closed.length > 0 && (
-        <section className="history">
-          <h2>Requests (last 30 days)</h2>
-          <ul>{closed.map((r) => (
-            <li key={r.id}><p><strong>{r.new_doc.label}</strong>: {r.status}{r.checker && <> by {r.checker}</>}{r.decision_note && <> — {r.decision_note}</>}</p>
-              <p className="muted">Asked by {r.maker}, {fmt(r.created_at)}: {r.reason}</p></li>
-          ))}</ul>
-        </section>
-      )}
-
-      <section className="history">
-        <h2>Change history</h2>
-        {state.history.length === 0 ? <p className="muted">No changes yet.</p> : (
-          <ul>{state.history.map((h) => (
-            <li key={h.id}><p><strong>{h.actor}</strong> {ACTIONS[h.action] ?? h.action}
-              {h.resource !== "global" && h.resource !== "quiz" && <> {row(h.resource)?.doc.label ?? h.resource}</>}
-              {h.requested_by && <> (asked by {h.requested_by})</>}, {fmt(h.at)}</p>
-              {h.reason && <p className="muted">{h.reason}</p>}</li>
-          ))}</ul>
-        )}
-      </section>
-    </main>
+    <Page id="products" tab={tab} actions={state.can.change && (tab === "list" ? !ordering && <>
+        <button className="ghost" onClick={() => setOrdering(state.products.map((p) => p.code))}>Change order</button><a className="primary" href="#products/new">New product</a></>
+      : tab === "quiz" && <a className="primary" href="#products/quiz/edit">Edit the quiz</a>)}>
+      {tab === "list" && (ordering
+        ? <Reorder codes={ordering} rows={state.products} onChange={setOrdering} onDone={(s) => { setOrdering(null); if (s) setData(s); }} />
+        : <List id="products" label="Products" items={state.products} rowKey={(r) => r.code} empty="No products yet."
+            search={(r) => [r.doc.label, r.code, r.doc.hint, typeName(r.doc.productType), ...r.doc.aliases].join(" ")} searchHint="Search products"
+            filters={[
+              { key: "state", label: "State", options: [{ value: "on", label: "Offered" }, { value: "off", label: "Off" }], test: (r, v) => r.doc.active === (v === "on") },
+              { key: "type", label: "Type", options: optionsFrom(state.products, (r) => r.doc.productType, typeName), test: (r, v) => r.doc.productType === v },
+            ]}
+            columns={[
+              { key: "label", label: "Product", sort: (r) => r.doc.label, cell: (r) => <><strong>{r.doc.label}</strong><span className="sub">{typeName(r.doc.productType)}</span></> },
+              { key: "state", label: "State", sort: (r) => (r.doc.active ? 1 : 0), cell: (r) => <span className="pills"><span className={`pill ${r.doc.active ? "ok" : ""}`}>{r.doc.active ? "Offered" : "Off"}</span>{waiting(r.code) && <span className="pill warn">Change waiting</span>}</span> },
+              { key: "amount", label: "Amount", sort: (r) => r.doc.maxAmount, cell: (r) => `${mur(r.doc.minAmount)} to ${mur(r.doc.maxAmount)}` },
+              { key: "term", label: "Term", sort: (r) => r.doc.maxTerm, cell: (r) => `${r.doc.minTerm} to ${r.doc.maxTerm} months` },
+              { key: "questions", label: "Questions", num: true, sort: (r) => r.doc.questions.length, cell: (r) => r.doc.questions.length },
+            ]}
+            expand={(r) => { const w = waiting(r.code); return <div className="stack">
+              <Facts rows={[["Description", r.doc.hint], ["Code", <code>{r.code}</code>], ["Link words", r.doc.aliases.join(", ")]]} />
+              <ol className="bullets">{r.doc.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ol>
+              {w ? <WaitingNote id={w.id} /> : state.can.change && <div className="actions left"><a className="primary" href={`#products/edit/${r.code}`}>Edit</a></div>}
+            </div>; }} />)}
+      {tab === "quiz" && <>
+        <p className={`status ${state.quiz.doc.enabled ? "ok" : ""}`}><strong>The “Not sure what fits?” quiz is {state.quiz.doc.enabled ? "on" : "off"}.</strong> It asks {state.quiz.doc.questions.length} questions.</p>
+        <List id="quiz-results" label="Results" items={state.quiz.doc.buckets} rowKey={(b) => b.label} empty="No results set."
+          columns={[{ key: "label", label: "Result", sort: (b) => b.label, cell: (b) => <strong>{b.label}</strong> }, { key: "products", label: "Recommends", cell: (b) => b.products.map((c) => row(c)?.doc.label ?? c).join(", ") }]} />
+      </>}
+      {tab === "history" && <History id="products-history" items={history(state)} />}
+    </Page>
   );
 }
 
-/** What a request changes, in a sentence or two. */
-function describe(r: Request): string[] {
-  const n: CatalogProduct = r.new_doc; const o = r.current_doc;
-  const out: string[] = [];
-  if (!o) out.push(`New product, offered from ${mur(n.minAmount)} to ${mur(n.maxAmount)}, ${n.minTerm}–${n.maxTerm} months.`);
-  else {
-    if (n.active && !o.active) out.push("Switches the product on.");
-    if (n.minAmount !== o.minAmount || n.maxAmount !== o.maxAmount) out.push(`Amount ${mur(o.minAmount)}–${mur(o.maxAmount)} → ${mur(n.minAmount)}–${mur(n.maxAmount)}.`);
-    if (n.minTerm !== o.minTerm || n.maxTerm !== o.maxTerm) out.push(`Term ${o.minTerm}–${o.maxTerm} → ${n.minTerm}–${n.maxTerm} months.`);
-    if (JSON.stringify(n.questions) !== JSON.stringify(o.questions)) out.push("Also changes the questions.");
-  }
-  return out;
-}
-
-function Waiting({ r, canApprove, onDone }: { r: Request; canApprove: boolean; onDone: (s: State) => void }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const act = async (op: "approve" | "reject" | "withdraw") => {
-    setBusy(true); setError("");
-    try { onDone(await decide(op, r, note.trim() || undefined)); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
-    finally { setBusy(false); }
-  };
-  return (
-    <li className="breaker on">
-      <div className="text">
-        <h2>{r.new_doc.label}</h2>
-        <ul>{describe(r).map((d) => <li key={d}>{d}</li>)}</ul>
-        <p className="muted">Asked by {r.maker}, {fmt(r.created_at)}: {r.reason} · expires {fmt(r.expires_at)}</p>
-      </div>
-      <div className="confirm">
-        {!r.mine && canApprove && <label>Note (required to reject)<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
-        {error && <p className="fatal" role="alert">{error}</p>}
-        <div className="actions">
-          {r.mine && <button className="ghost" disabled={busy} onClick={() => act("withdraw")}>Withdraw</button>}
-          {!r.mine && canApprove && <>
-            <button className="ghost destructive-ghost" disabled={busy || note.trim().length < MIN_REASON} onClick={() => act("reject")}>Reject</button>
-            <button className="primary" disabled={busy} onClick={() => act("approve")}>Approve</button>
-          </>}
-          {!r.mine && !canApprove && <p className="muted">Waiting for an admin who can approve.</p>}
-        </div>
-      </div>
-    </li>
-  );
+function history(state: State): Entry[] {
+  const name = (code: string) => state.products.find((p) => p.code === code)?.doc.label ?? code;
+  return [
+    ...state.requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, title: r.new_doc.label, outcome: r.status, by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at,
+      reason: r.reason, note: r.decision_note, body: <ul className="bullets">{describe(r).map((d) => <li key={d}>{d}</li>)}</ul> })),
+    ...state.history.map((h) => ({ id: `c${h.id}`, title: h.resource === "global" ? "All products" : h.resource === "quiz" ? "Quiz" : name(h.resource), outcome: ACTIONS[h.action] ?? h.action,
+      by: h.actor, asked: h.requested_by, when: h.at, reason: h.reason })),
+  ];
 }
 
 function Reorder({ codes, rows, onChange, onDone }: {

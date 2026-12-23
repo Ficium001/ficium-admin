@@ -14,8 +14,8 @@ const ret = (over: Partial<Retention> = {}): Retention => ({ key: "app_error_rep
   kept_for: "35 days", basis: "Fixing faults", how_deleted: "Deleted daily after 35 days", decided: true, enforced: true, version: 0, updated_at: "", updated_by: null, ...over });
 const view = (over: Partial<View> = {}): View => ({ actor: "kj@ficium.net", today: "2026-11-19", can_manage: true, can_close: true,
   open: [req()], closed: [], retention: [ret(), ret({ key: "vault_documents", data: "Vault documents", decided: false, enforced: false, kept_for: "Not decided" })], ...over });
-const render = (v: View, open: string | null = null) => renderToStaticMarkup(<DataProtectionView view={v} onChange={() => undefined} initiallyOpen={open} />);
-const text = (v: View, open: string | null = null) => render(v, open).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+const render = (v: View, open: string | null = null, tab = "open") => renderToStaticMarkup(<DataProtectionView view={v} onChange={() => undefined} initiallyOpen={open} tab={tab} />);
+const text = (v: View, open: string | null = null, tab = "open") => render(v, open, tab).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 describe("Data protection page", () => {
   it("leads with deadlines, and names undecided retention as a gap", () => {
@@ -27,7 +27,7 @@ describe("Data protection page", () => {
 
   it("shows each open request with its deadline, identity check and status", () => {
     const t = text(view());
-    expect(t).toMatch(/DP-0001 · Copy of their data A\. Borrower · Email · received 3 Nov 2026 Due in 14 days Identity not checked Received/);
+    expect(t).toMatch(/Copy of their data DP-0001 A\. Borrower Email, received 3 Nov 2026 Due in 14 days Identity not checked Received/);
   });
 
   it("asks for an identity check before work can start", () => {
@@ -48,13 +48,13 @@ describe("Data protection page", () => {
   });
 
   it("shows the retention schedule with its state in words", () => {
-    const t = text(view());
+    const t = text(view(), null, "retention");
     expect(t).toMatch(/Error reports from the phone apps Borrower app database Enforced 35 days/);
     expect(t).toMatch(/Vault documents .* Not decided Not decided/);
   });
 
   it("says whether a closed request was answered on time", () => {
-    const t = text(view({ open: [], closed: [req({ status: "completed", outcome: "Sent the export by email", closed_on: "2026-11-18", closed_by: "kj@ficium.net", days_left: null })] }));
+    const t = text(view({ open: [], closed: [req({ status: "completed", outcome: "Sent the export by email", closed_on: "2026-11-18", closed_by: "kj@ficium.net", days_left: null })] }), null, "closed");
     expect(t).toMatch(/Completed Sent the export by email 18 Nov 2026 kj@ficium\.net On time/);
   });
 

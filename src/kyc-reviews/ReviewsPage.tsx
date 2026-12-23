@@ -1,91 +1,64 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useLoad } from "../shared/useLoad";
+import List from "../ui/List";
+import Page, { Facts, Fold, Pending, useTab } from "../ui/Page";
+import { useParts } from "../ui/route";
 import { listCases, openCase, decide, type CaseRow, type Case, type Decision } from "./api";
 
 const MIN_REASON = 10;
 const fmt = (s: string) => new Date(s).toLocaleString("en-MU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const DOCS: [keyof Case["documents"], string][] = [["id", "Identity document"], ["selfie", "Selfie"], ["proof_of_address", "Proof of address"], ["permit", "Residence or work permit"]];
 
+const BACK = { href: "#reviews", label: "KYC reviews" };
+const risk = (n: number | null) => (n == null ? "" : n >= 70 ? "danger" : n >= 40 ? "warn" : "ok");
+
 export default function ReviewsPage() {
-  const [rows, setRows] = useState<CaseRow[] | null>(null);
-  const [err, setErr] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const load = useCallback(() => { setErr(""); listCases().then((d) => setRows(d.cases)).catch((e) => setErr(e.message)); }, []);
-  useEffect(load, [load]);
+  const tab = useTab("reviews");
+  const asked = useParts()[1];
+  return asked && asked !== tab ? <CaseView key={asked} id={asked} /> : <Queue tab={tab} />;
+}
 
-  if (open) return <CaseView id={open} onBack={() => { setOpen(null); load(); }} />;
-  const waiting = (rows ?? []).filter((r) => r.waiting && !r.decision);
-  const done = (rows ?? []).filter((r) => !r.waiting || r.decision);
+function Queue({ tab }: { tab: string }) {
+  const { data, error, reload } = useLoad(listCases);
+  if (!data) return <Pending id="reviews" error={error} retry={reload} />;
+  const waiting = data.cases.filter((r) => r.waiting && !r.decision);
+  const list = tab === "decided" ? data.cases.filter((r) => !r.waiting || r.decision) : waiting;
   return (
-    <main>
-      <h1>KYC reviews</h1>
-      <p className="lead muted">Identity checks the automated system couldn't settle. Opening a case is recorded in the audit log.</p>
-      {err && <p className="err" role="alert">{err}</p>}
-      {!rows && !err && <p className="muted">Loading…</p>}
-      {rows && (
-        <section>
-          <h2>Waiting ({waiting.length})</h2>
-          {waiting.length === 0 ? <p className="muted">Nothing waiting for review.</p> : (
-            <ol className="cases">{waiting.map((r) => <Row key={r.submission_id} r={r} onOpen={setOpen} />)}</ol>
-          )}
-        </section>
-      )}
-      {done.length > 0 && (
-        <section className="history">
-          <h2>Decided (last 30 days)</h2>
-          <ol className="cases">{done.map((r) => <Row key={r.submission_id} r={r} onOpen={setOpen} />)}</ol>
-        </section>
-      )}
-    </main>
+    <Page id="reviews" tab={tab} counts={{ waiting: waiting.length }}>
+      <List key={tab} id={`reviews-${tab}`} label="KYC reviews" items={list} rowKey={(r) => r.submission_id} href={(r) => `#reviews/${r.submission_id}`}
+        empty={tab === "decided" ? "Nothing decided in the last 30 days." : "Nothing is waiting for review."} initialSort={{ key: "at", dir: tab === "decided" ? "desc" : "asc" }}
+        search={(r) => [r.full_name, r.document_type, r.document_last4, ...r.flags, r.decision?.reviewer].join(" ")} searchHint="Search by name, document or flag"
+        filters={[
+          { key: "risk", label: "Risk", options: [{ value: "danger", label: "High (70 or more)" }, { value: "warn", label: "Medium (40 to 69)" }, { value: "ok", label: "Low (under 40)" }], test: (r, v) => risk(r.risk_score) === v },
+          ...(tab === "decided" ? [{ key: "decision", label: "Decision", options: [{ value: "verified", label: "Verified" }, { value: "rejected", label: "Rejected" }], test: (r: CaseRow, v: string) => (r.decision?.decision ?? r.status) === v }] : []),
+        ]}
+        columns={[
+          { key: "name", label: "Borrower", sort: (r) => r.full_name, cell: (r) => <><strong>{r.full_name ?? "Unnamed borrower"}</strong><span className="sub">{r.document_type ?? "Document"} ending {r.document_last4}</span></> },
+          { key: "risk", label: "Risk", num: true, sort: (r) => r.risk_score, cell: (r) => <span className={`pill ${risk(r.risk_score)}`}>{r.risk_score ?? "?"}</span> },
+          { key: "flags", label: "Flags", sort: (r) => r.flags.length, cell: (r) => (r.flags.length === 0 ? "None" : <>{r.flags[0]}{r.flags.length > 1 && <span className="sub">and {r.flags.length - 1} more</span>}</>) },
+          ...(tab === "decided" ? [{ key: "decision", label: "Decision", sort: (r: CaseRow) => r.decision?.decision ?? r.status, cell: (r: CaseRow) => (r.decision
+            ? <>{r.decision.decision === "verified" ? "Verified" : "Rejected"}{r.waiting ? " (sending)" : ""}<span className="sub">{r.decision.reviewer}</span></> : r.status.replace(/_/g, " ")) }] : []),
+          { key: "at", label: "Submitted", sort: (r) => r.submitted_at, cell: (r) => fmt(r.submitted_at) },
+        ]} />
+    </Page>
   );
 }
 
-function Row({ r, onOpen }: { r: CaseRow; onOpen: (id: string) => void }) {
-  const d = r.decision;
-  return (
-    <li>
-      <button type="button" className="case-row" onClick={() => onOpen(r.submission_id)}>
-        <strong>{r.full_name ?? "Unnamed borrower"}</strong>
-        <span className="muted"> · {r.document_type ?? "document"} ••••{r.document_last4} · submitted {fmt(r.submitted_at)}</span>
-        <span className="tag">risk {r.risk_score ?? "?"}</span>
-        {d ? <span className="tag">{d.decision} by {d.reviewer}{r.waiting ? " (sending)" : ""}</span>
-          : !r.waiting ? <span className="tag">{r.status}</span> : null}
-        {r.flags.length > 0 && <span className="hint"> {r.flags.slice(0, 2).join(" · ")}{r.flags.length > 2 ? ` +${r.flags.length - 2}` : ""}</span>}
-      </button>
-    </li>
-  );
-}
-
-function CaseView({ id, onBack }: { id: string; onBack: () => void }) {
+function CaseView({ id }: { id: string }) {
   const [c, setC] = useState<Case | null>(null);
   const [decision, setDecision] = useState<Decision>(null);
   const [err, setErr] = useState("");
   useEffect(() => { openCase(id).then((d) => { setC(d.case); setDecision(d.decision); }).catch((e) => setErr(e.message)); }, [id]);
-  if (err) return <main><button type="button" className="ghost" onClick={onBack}>← Back</button><p className="err" role="alert">{err}</p></main>;
-  if (!c) return <main><p className="muted">Opening case…</p></main>;
+  if (!c) return <Pending id="reviews" back={BACK} error={err} />;
   const waiting = (c.status === "pending_review" || c.status === "under_review") && !decision;
   return (
-    <main>
-      <button type="button" className="ghost" onClick={onBack}>← Back to the queue</button>
-      <h1>{c.client.full_name ?? "Unnamed borrower"}</h1>
-      <p className="muted">Born {c.client.date_of_birth ?? "?"} · {[c.client.city, c.client.country].filter(Boolean).join(", ") || "no address"} · customer since {fmt(c.client.since)}</p>
+    <Page id="reviews" back={BACK} title={c.client.full_name ?? "Unnamed borrower"} about={`${c.document_type ?? "Document"} ${c.document_number ?? ""}`} actions={<span className={`pill ${risk(c.risk_score)}`}>Risk {c.risk_score ?? "unknown"}</span>}>
       {!c.is_latest && <p className="status warn">The borrower has submitted again since this. Deciding records the review but won't change their status.</p>}
+      {decision ? (
+        <p className="status ok"><strong>{decision.decision === "verified" ? "Verified" : "Rejected"}</strong> by {decision.reviewer} on {fmt(decision.decided_at)}: “{decision.reason}”</p>
+      ) : !waiting && <p className="status">This case is {c.status.replace(/_/g, " ")}{c.review_note ? `: ${c.review_note}` : ""}.</p>}
 
-      <section className="history">
-        <h2>What the checks found</h2>
-        <p><span className="tag">risk {c.risk_score ?? "?"}</span> {c.document_type} {c.document_number}{c.nationality ? ` · ${c.nationality}` : ""}{c.residence_status ? ` · ${c.residence_status}` : ""}</p>
-        <ul>
-          <li>Face match: {c.face_match_score == null ? "not run" : `${Number(c.face_match_score).toFixed(0)}%`}</li>
-          <li>Name on ID matches: {c.name_match_score == null ? "not run" : `${c.name_match_score}%`}</li>
-          <li>Machine-readable zone: {c.mrz_valid == null ? "not found" : c.mrz_valid ? "valid" : "INVALID"}{c.document_expired ? " · DOCUMENT EXPIRED" : ""}</li>
-        </ul>
-        {c.flags.length > 0 && <><h3>Flags</h3><ul>{c.flags.map((f) => <li key={f}>{f}</li>)}</ul></>}
-        {c.ai?.summary && <p className="hint">AI note: {c.ai.summary}</p>}
-        {c.previous.length > 0 && <p className="hint">Earlier attempts: {c.previous.map((p) => `${p.status} (${fmt(p.submitted_at)})`).join(", ")}</p>}
-      </section>
-
-      <section className="history">
-        <h2>Documents</h2>
-        <p className="hint">Links expire after {Math.round(c.links_expire_in_s / 60)} minutes. Reopen the case for fresh ones.</p>
+      <Fold title="Documents" note={`Links expire after ${Math.round(c.links_expire_in_s / 60)} minutes. Reopen the case for fresh ones.`}>
         <div className="docs">
           {DOCS.filter(([k]) => k !== "permit" || c.documents.permit).map(([k, label]) => (
             <figure key={k}>
@@ -95,14 +68,24 @@ function CaseView({ id, onBack }: { id: string; onBack: () => void }) {
             </figure>
           ))}
         </div>
-      </section>
-
-      {decision ? (
-        <p className="status ok"><strong>{decision.decision === "verified" ? "Verified" : "Rejected"}</strong> by {decision.reviewer} on {fmt(decision.decided_at)}: “{decision.reason}”</p>
-      ) : !waiting ? (
-        <p className="status ok">This case is {c.status}{c.review_note ? `: ${c.review_note}` : ""}.</p>
-      ) : <DecisionForm id={c.submission_id} onDone={setDecision} />}
-    </main>
+      </Fold>
+      <Fold title="What the checks found" note={c.flags.length > 0 ? `${c.flags.length} flag${c.flags.length === 1 ? "" : "s"}` : "No flags"}>
+        <div className="stack">
+          {c.flags.length > 0 && <ul className="bullets">{c.flags.map((f) => <li key={f}>{f}</li>)}</ul>}
+          <Facts rows={[
+            ["Face match", c.face_match_score == null ? "Not run" : `${Number(c.face_match_score).toFixed(0)}%`], ["Name on ID matches", c.name_match_score == null ? "Not run" : `${c.name_match_score}%`],
+            ["Machine-readable zone", c.mrz_valid == null ? "Not found" : c.mrz_valid ? "Valid" : <span className="err">Invalid</span>], ["Document expired", c.document_expired == null ? null : c.document_expired ? <span className="err">Yes</span> : "No"],
+            ["Nationality", c.nationality], ["Residence", c.residence_status],
+          ]} />
+          {c.ai?.summary && <p className="hint">AI note: {c.ai.summary}</p>}
+        </div>
+      </Fold>
+      <Fold title="Borrower" open={false} note={c.previous.length > 0 ? `${c.previous.length} earlier attempt${c.previous.length === 1 ? "" : "s"}` : undefined}>
+        <Facts rows={[["Born", c.client.date_of_birth ?? "Unknown"], ["Address", [c.client.city, c.client.country].filter(Boolean).join(", ") || "None"], ["Customer since", fmt(c.client.since)],
+          ["Earlier attempts", c.previous.length > 0 ? c.previous.map((p) => `${p.status} (${fmt(p.submitted_at)})`).join(", ") : null], ["Account", <a href={`#clients/${c.client_id}`}>Open the borrower</a>]]} />
+      </Fold>
+      {waiting && <section className="section"><h2>Your decision</h2><DecisionForm id={c.submission_id} onDone={setDecision} /></section>}
+    </Page>
   );
 }
 

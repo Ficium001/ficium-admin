@@ -18,6 +18,7 @@
   "dependencies": {
     "aws4fetch": "1.0.20",
     "jose": "^6.2.19",
+    "lucide-react": "^1.96.0",
     "pg": "^8.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

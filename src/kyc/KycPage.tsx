@@ -1,110 +1,73 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CHECKS, FIELD_RULES, RULES, MIN_REASON, isFieldRule, type Rule } from "../../api/_lib/checks";
-import { load, change, decide, type State, type Request } from "./api";
+import History, { type Entry } from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List from "../ui/List";
+import Page, { Pending, WaitingNote, useTab } from "../ui/Page";
+import { load, change, type State } from "./api";
 
-type Pending = { key: string; value: boolean };
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const listOf = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!.toLowerCase()}`;
 const nameOf = (key: string) => RULES.find((c) => c.key === key)?.name ?? key;
 
+/** KYC settings: which identity checks run, and what a borrower must fill in. Turning one off needs a second admin. */
 export default function KycPage() {
-  const [state, setState] = useState<State | null>(null);
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState<Pending | null>(null);
-
-  const refresh = () => load().then((s) => { setState(s); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !state) return <main className="shell"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell"><p className="muted">Loading KYC settings…</p></main>;
-  if (!state.settings) return <main className="shell"><p className="fatal" role="alert">No KYC settings found in the admin database.</p></main>;
-
+  const tab = useTab("kyc");
+  const { data: state, setData, error, reload } = useLoad(load);
+  if (!state) return <Pending id="kyc" error={error} retry={reload} />;
+  if (!state.settings) return <Pending id="kyc" error="No KYC settings found in the admin database." />;
   const off = CHECKS.filter((c) => state.settings![c.key] === false);
-  const waiting = (key: string) => state.requests.find((r) => r.check_key === key && r.status === "pending");
-  const closed = state.requests.filter((r) => r.status !== "pending");
   const criticalOff = off.filter((c) => c.critical);
-  const board = (rules: readonly Rule[]) => (
-    <ul className="board">
-      {rules.map((c) => {
-        const on = state.settings![c.key] !== false;
-        const field = isFieldRule(c.key);
-        const open = pending?.key === c.key;
-        const req = waiting(c.key);
-        return (
-          <li key={c.key} className={`breaker ${on || field ? "on" : c.critical ? "off critical" : "off"}`}>
-            <div className="row">
-              <div className="text">
-                <h2>{c.name}{c.critical && <span className="tag">Identity</span>}</h2>
-                <p>{on || field ? c.confirms : <>Not checked: {c.confirms.charAt(0).toLowerCase() + c.confirms.slice(1)}</>}</p>
-              </div>
-              <button className={`switch ${on ? "is-on" : "is-off"}`} role="switch" aria-checked={on}
-                aria-label={`${c.name} is ${field ? (on ? "required" : "optional") : on ? "on" : "off"}`} disabled={(!!pending && !open) || !!req || !state.can.change}
-                onClick={() => setPending(open ? null : { key: c.key, value: !on })}>
-                <span className="knob" /><span className="label">{field ? (on ? "Required" : "Optional") : on ? "On" : "Off"}</span>
-              </button>
-            </div>
-            {req && <Waiting check={c} req={req} canApprove={state.can.approve}
-              onDecide={async (action, note) => { setState(await decide(action, req, note)); }} />}
-            {open && <Confirm check={c} value={pending!.value} onCancel={() => setPending(null)}
-              onSave={async (reason) => { setState(await change(c.key, pending!.value, reason, state.versions[c.key] ?? 1)); setPending(null); }} />}
-          </li>
-        );
-      })}
-    </ul>
-  );
-
   return (
-    <main className="shell">
-      <header className="top">
-        <h1>KYC settings</h1>
-        <p className="who">Signed in as {state.actor}</p>
-      </header>
-
-      <section className={`status ${criticalOff.length ? "danger" : off.length ? "warn" : "ok"}`} aria-live="polite">
-        {criticalOff.length
-          ? <p><strong>Identity is not fully verified.</strong> {listOf(criticalOff.map((c) => c.name))} {criticalOff.length === 1 ? "is" : "are"} off, so new borrowers can pass KYC without proving they are a real, unique person holding the ID.</p>
-          : off.length
-            ? <p><strong>{off.length} check{off.length > 1 ? "s are" : " is"} off.</strong> Identity checks are all on.</p>
-            : <p><strong>All 10 checks are on.</strong></p>}
-      </section>
-
-      {board(CHECKS)}
-
-      <section className="history">
-        <h2>Required fields</h2>
-        <p className="muted">What a borrower must fill in on the identity step. The ID document, its number, date of birth and the selfie are always required.
-          Making a field optional needs a second admin, like switching a check off.</p>
-      </section>
-      {board(FIELD_RULES)}
-
-      {closed.length > 0 && (
-        <section className="history">
-          <h2>Requests to turn a check off or make a field optional (last 30 days)</h2>
-          <ol>{closed.map((r) => (
-            <li key={r.id}>
-              <p><strong>{nameOf(r.check_key)}</strong>{isFieldRule(r.check_key) ? " (make optional)" : ""}: {r.status}{r.checker ? ` by ${r.checker}` : ""} · asked by {r.maker}</p>
-              <p className="reason">“{r.reason}”</p>
-              {r.decision_note && <p className="muted">{r.decision_note}</p>}
-              <time dateTime={r.decided_at ?? r.created_at}>{fmt(r.decided_at ?? r.created_at)}</time>
-            </li>))}
-          </ol>
-        </section>
-      )}
-
-      <section className="history">
-        <h2>Change history</h2>
-        {state.history.length === 0
-          ? <p className="muted">No changes recorded yet. Every change made here is logged with who made it and why.</p>
-          : <ol>{state.history.map((h) => (
-              <li key={h.id}>
-                <p><strong>{nameOf(h.check_key)}</strong> {isFieldRule(h.check_key) ? (h.new_value ? "made required" : "made optional") : `turned ${h.new_value ? "on" : "off"}`} by {h.actor}{h.requested_by ? `, asked by ${h.requested_by}` : ""}</p>
-                <p className="reason">“{h.reason}”</p>
-                <time dateTime={h.changed_at}>{fmt(h.changed_at)}</time>
-              </li>))}
-            </ol>}
-      </section>
-    </main>
+    <Page id="kyc" tab={tab}>
+      {tab === "checks" && <>
+        <p className={`status ${criticalOff.length ? "danger" : off.length ? "warn" : "ok"}`} aria-live="polite">
+          {criticalOff.length
+            ? <><strong>Identity is not fully verified.</strong> {listOf(criticalOff.map((c) => c.name))} {criticalOff.length === 1 ? "is" : "are"} off, so new borrowers can pass KYC without proving they are a real, unique person holding the ID.</>
+            : off.length ? <><strong>{off.length} check{off.length > 1 ? "s are" : " is"} off.</strong> Identity checks are all on.</> : <strong>All {CHECKS.length} checks are on.</strong>}
+        </p>
+        <Rules key="checks" id="kyc-checks" rules={CHECKS} state={state} onState={setData} />
+      </>}
+      {tab === "fields" && <>
+        <p className="muted" style={{ marginBottom: 16 }}>The ID document, its number, date of birth and the selfie are always required. Making a field optional needs a second admin, like switching a check off.</p>
+        <Rules key="fields" id="kyc-fields" rules={FIELD_RULES} state={state} onState={setData} />
+      </>}
+      {tab === "history" && <History id="kyc-history" items={kycHistory(state)} />}
+    </Page>
   );
+}
+
+function Rules({ id, rules, state, onState }: { id: string; rules: readonly Rule[]; state: State; onState: (s: State) => void }) {
+  const isOn = (c: Rule) => state.settings![c.key] !== false;
+  const word = (c: Rule) => (isFieldRule(c.key) ? (isOn(c) ? "Required" : "Optional") : isOn(c) ? "On" : "Off");
+  const waiting = (c: Rule) => state.requests.find((r) => r.check_key === c.key && r.status === "pending");
+  const field = isFieldRule(rules[0]!.key);
+  return (
+    <List id={id} label={field ? "Required fields" : "Checks"} items={rules} rowKey={(c) => c.key} empty="None."
+      search={(c) => `${c.name} ${c.confirms}`} searchHint={field ? "Search fields" : "Search checks"}
+      filters={[
+        { key: "state", label: "State", options: field ? [{ value: "Required", label: "Required" }, { value: "Optional", label: "Optional" }] : [{ value: "On", label: "On" }, { value: "Off", label: "Off" }], test: (c, v) => word(c) === v },
+        ...(field ? [] : [{ key: "kind", label: "Kind", options: [{ value: "id", label: "Identity" }, { value: "other", label: "Other" }], test: (c: Rule, v: string) => !!c.critical === (v === "id") }]),
+      ]}
+      tone={(c) => (field || isOn(c) ? undefined : c.critical ? "danger" : "warn")}
+      columns={[
+        { key: "name", label: field ? "Field" : "Check", sort: (c) => c.name, cell: (c) => <><strong>{c.name}</strong>{c.critical && <span className="tag">Identity</span>}</> },
+        { key: "confirms", label: field ? "What for" : "Confirms", cell: (c) => c.confirms },
+        { key: "state", label: "State", sort: word, cell: (c) => <span className="pills"><span className={`pill ${isOn(c) ? "ok" : field ? "" : c.critical ? "danger" : "warn"}`}>{word(c)}</span>{waiting(c) && <span className="pill warn">Change waiting</span>}</span> },
+      ]}
+      expand={(c, close) => { const w = waiting(c); const on = isOn(c);
+        return w ? <WaitingNote id={w.id}>{w.mine ? "You" : w.maker} asked to {isFieldRule(c.key) ? "make this optional" : "turn this off"}. Nothing changes until a second admin approves.</WaitingNote>
+          : !state.can.change ? <p className="hint">You can see this but not change it.</p>
+          : <Confirm check={c} value={!on} onCancel={close} onSave={async (reason) => { onState(await change(c.key, !on, reason, state.versions[c.key] ?? 1)); close(); }} />; }} />
+  );
+}
+
+function kycHistory(state: State): Entry[] {
+  return [
+    ...state.requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, title: `${isFieldRule(r.check_key) ? "Make optional" : "Turn off"}: ${nameOf(r.check_key)}`, outcome: r.status,
+      by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at, reason: r.reason, note: r.decision_note })),
+    ...state.history.map((h) => ({ id: `c${h.id}`, title: `${nameOf(h.check_key)}: ${isFieldRule(h.check_key) ? (h.new_value ? "required" : "optional") : h.new_value ? "on" : "off"}`, outcome: "changed",
+      by: h.actor, asked: h.requested_by, when: h.changed_at, reason: h.reason })),
+  ];
 }
 
 function Confirm({ check, value, onCancel, onSave }: {
@@ -124,7 +87,7 @@ function Confirm({ check, value, onCancel, onSave }: {
         ? <>A second admin must approve this. Once they do, borrowers can skip it: {check.confirms.charAt(0).toLowerCase() + check.confirms.slice(1, -1)} only if they choose to.</>
         : <>A second admin must approve this. Once they do, new verifications will no longer confirm that {check.confirms.charAt(0).toLowerCase() + check.confirms.slice(1, -1)}.</>}</p>}
       <label htmlFor={`r-${check.key}`}>Why are you making this change?</label>
-      <textarea id={`r-${check.key}`} rows={2} value={reason} autoFocus maxLength={500}
+      <textarea id={`r-${check.key}`} rows={2} value={reason} maxLength={500}
         onChange={(e) => setReason(e.target.value)} placeholder={value ? "e.g. Face matching service restored after outage" : "e.g. Face matching service down, ticket #123"} />
       <p className="hint">{ok ? "This reason is saved in the change history with your name." : `At least ${MIN_REASON} characters.`}</p>
       {err && <p className="err" role="alert">{err}</p>}
@@ -135,41 +98,5 @@ function Confirm({ check, value, onCancel, onSave }: {
         </button>
       </div>
     </form>
-  );
-}
-
-function Waiting({ check, req, canApprove, onDecide }: {
-  check: Rule; req: Request; canApprove: boolean;
-  onDecide: (action: "approve" | "reject" | "withdraw", note?: string) => Promise<void>;
-}) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const act = async (action: "approve" | "reject" | "withdraw") => {
-    setBusy(true); setErr("");
-    try { await onDecide(action, note.trim() || undefined); } catch (x) { setErr((x as Error).message); setBusy(false); }
-  };
-  const decider = canApprove && !req.mine;
-  return (
-    <div className={`confirm ${check.critical ? "grave" : ""}`} role="group" aria-label={`Request to turn off ${check.name}`}>
-      <p className="consequence">{req.mine ? "You asked" : `${req.maker} asked`} {isFieldRule(check.key) ? "to make this field optional. It stays required" : "to turn this check off. It stays on"} until a different admin approves.</p>
-      <p className="reason">“{req.reason}”</p>
-      <p className="hint">Asked {fmt(req.created_at)} · expires {fmt(req.expires_at)}</p>
-      {decider && <>
-        <label htmlFor={`n-${req.id}`}>Note (required to reject)</label>
-        <textarea id={`n-${req.id}`} rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </>}
-      {!decider && !req.mine && <p className="hint">Only an admin with approval rights who didn't ask can decide.</p>}
-      {err && <p className="err" role="alert">{err}</p>}
-      <div className="actions">
-        {req.mine && <button type="button" className="ghost" disabled={busy} onClick={() => act("withdraw")}>Withdraw request</button>}
-        {decider && <>
-          <button type="button" className="ghost" disabled={busy || note.trim().length < MIN_REASON} onClick={() => act("reject")}>Reject</button>
-          <button type="button" className="primary destructive" disabled={busy} onClick={() => act("approve")}>
-            {busy ? "Saving…" : isFieldRule(check.key) ? `Approve: make ${check.name.toLowerCase()} optional` : `Approve: turn off ${check.name.toLowerCase()}`}
-          </button>
-        </>}
-      </div>
-    </div>
   );
 }

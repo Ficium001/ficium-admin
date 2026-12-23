@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReleasesView } from "./ReleasesPage";
+import { impact, raises, termsRows } from "./terms";
 import type { Loaded, Request } from "./api";
 
 const PLAY = "https://play.google.com/store/apps/details?id=net.ficium.app";
 const noop = async () => undefined;
-const text = (s: Loaded, editing: "ios" | "android" | null = null) =>
-  renderToStaticMarkup(<ReleasesView state={s} onRequest={noop} onDecide={noop} initialEditing={editing} />)
+const text = (s: Loaded, tab = "versions") =>
+  renderToStaticMarkup(<ReleasesView state={s} onRequest={noop} tab={tab} />)
     .replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 const base: Loaded = {
@@ -43,7 +44,7 @@ describe("App releases page", () => {
     expect(t).toMatch(/1\.8\.0 5 20 Blocked: must update/);
     expect(t).toMatch(/1\.9\.0 300 480 Allowed/);
     expect(t).toMatch(/1\.10\.0 1,200 1,500 Latest/);
-    expect(t).toMatch(/All versions 1,505 2,000 20 borrowers blocked now/);
+    expect(t).toMatch(/All versions: 1,505 active in 7 days, 2,000 in 30\. 20 borrowers blocked now/);
     // iOS: nothing released yet
     expect(t).toContain("Never (starting values)");
     expect(t).toContain("No borrower has used this app in the last 30 days.");
@@ -56,12 +57,12 @@ describe("App releases page", () => {
         location: "assets/RequestDetail-Cdq.js:1:2345", route: "/requests/:id", borrowers_7d: 1200, occurrences_7d: 5400, last_seen_at: "2026-11-16T07:30:00Z" },
       { platform: "android", app_version: "1.8.0", fingerprint: "fedcba9876543210", kind: "render", message: "Error: old screen", location: "", route: "", borrowers_7d: 2, occurrences_7d: 2, last_seen_at: "" },
     ] } };
-    const html = renderToStaticMarkup(<ReleasesView state={withErrors} onRequest={noop} onDecide={noop} />);
+    const html = renderToStaticMarkup(<ReleasesView state={withErrors} onRequest={noop} tab="errors" />);
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");          // never markup
-    const t = text(withErrors);
-    expect(t).toMatch(/Uncaught error · on \/requests\/:id · assets\/RequestDetail-Cdq\.js:1:2345 1\.10\.0 1,200 5,400/);
+    const t = text(withErrors, "errors");
+    expect(t).toMatch(/Uncaught error, on \/requests\/:id 1\.10\.0 1,200 5,400/);
     expect(t).toMatch(/Screen failed to draw 1\.8\.0 \(blocked\) 2 2 —/);
-    expect(t).toContain("No errors reported by this app in the last 7 days.");   // the iOS panel
+    expect(text(base, "errors")).toContain("No errors reported in the last 7 days.");
   });
 
   it("says when an approved change has not reached the apps yet", () => {
@@ -77,43 +78,32 @@ describe("App releases page", () => {
     expect(t).toMatch(/Minimum version allowed 1\.9\.0/);
   });
 
-  it("shows an approver exactly what changes and how many people it blocks", () => {
+  it("points to Approvals while a change waits, and says what it does to people", () => {
     const t = text({ ...base, requests: [pending()] });
-    expect(t).toContain("pj@ficium.net asked for this change");
-    expect(t).toMatch(/Minimum version allowed 1\.9\.0 1\.10\.0/);
-    expect(t).toContain("This blocks 500 borrowers of the 2,000 active on Google Play in the last 30 days, until they update to 1.10.0 or newer.");
-    expect(t).toContain("Approve change");
-    expect(t).toContain("Reject");
-    expect(t).not.toContain("Withdraw request");
-    expect(t).not.toContain("Read from the portal");
-  });
-
-  it("offers the person who asked only a withdrawal: never approval of their own request", () => {
-    const t = text({ ...base, requests: [pending({ mine: true })] });
-    expect(t).toContain("You asked for this change");
-    expect(t).toContain("Withdraw request");
-    expect(t).not.toContain("Approve change");
+    expect(t).toContain("A change is waiting for a second admin.");
+    expect(renderToStaticMarkup(<ReleasesView state={{ ...base, requests: [pending()] }} onRequest={noop} />)).toContain(`href="#approvals/${pending().id}"`);
+    expect(t).not.toContain("Approve");
+    expect(impact("android", "1.9.0", "1.10.0", base.usage)).toBe("This blocks 500 borrowers of the 2,000 active on Google Play in the last 30 days, until they update to 1.10.0 or newer.");
+    expect(raises(pending())).toBe(true);
+    expect(termsRows(pending().before, pending())[1]).toEqual({ field: "Minimum version allowed", before: "1.9.0", after: "1.10.0" });
   });
 
   it("lets a viewer without rights see everything and change nothing", () => {
-    const t = text({ ...base, can_request: false, can_approve: false, requests: [pending()] });
-    expect(t).not.toContain("Approve change");
-    expect(t).toContain("Only an admin with approval rights who didn't ask can decide.");
-    expect(t).toContain("You can see this page but not ask for changes.");   // iOS panel has no pending request
+    const t = text({ ...base, can_request: false, can_approve: false });
+    expect(t).toContain("You can see this page but not ask for changes.");
+    expect(t).not.toContain("Change the policy");
   });
 
   it("opens the change form prefilled, with the four-eyes notice", () => {
-    const html = renderToStaticMarkup(<ReleasesView state={base} onRequest={noop} onDecide={noop} initialEditing="android" />);
+    const html = renderToStaticMarkup(<ReleasesView state={base} onRequest={noop} initialEditing="android" />);
     expect(html).toContain('value="1.10.0"');
     expect(html).toContain('value="1.9.0"');
     expect(html).toContain("A second admin must approve this before anything changes in the apps.");
     expect(html).toContain("Ask for approval");
   });
 
-  it("lists decided requests with before and after", () => {
-    const t = text({ ...base, requests: [pending({ status: "rejected", checker: "kj@ficium.net", decision_note: "wait for 1.10.1", decided_at: "2026-11-16T09:00:00Z" })] });
-    expect(t).toContain("rejected by kj@ficium.net");
-    expect(t).toContain("wait for 1.10.1");
-    expect(t).toMatch(/Before After/);
+  it("lists decided requests with who decided", () => {
+    const t = text({ ...base, requests: [pending({ status: "rejected", checker: "kj@ficium.net", decision_note: "wait for 1.10.1", decided_at: "2026-11-16T09:00:00Z" })] }, "history");
+    expect(t).toMatch(/Android \(Google Play\) Rejected kj@ficium\.net pj@ficium\.net/);
   });
 });

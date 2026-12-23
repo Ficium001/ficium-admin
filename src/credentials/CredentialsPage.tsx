@@ -5,7 +5,8 @@
  * Audit health banner turn amber, and red once it has passed.
  */
 import { useEffect, useState } from "react";
-import { SITE } from "../site";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, useTab } from "../ui/Page";
 import { load, save, retire, type Draft, type Entry, type Kind, type View } from "./api";
 
 const MIN_REASON = 10;
@@ -49,83 +50,55 @@ export default function CredentialsPage() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Draft | null>(null);
   useEffect(() => { load().then(setView).catch((e) => setError((e as Error).message)); }, []);
-  if (error && !view) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!view) return <main className="shell wide"><p className="muted">Loading keys and tokens…</p></main>;
+  if (!view) return <Pending id="credentials" error={error} />;
   const onSave = async (d: Draft) => { setView(await save(d)); setEditing(null); };
   const onRetire = async (e: Entry, reason: string) => { setView(await retire(e, reason)); setEditing(null); };
   return <CredentialsView view={view} editing={editing} onEdit={setEditing} onSave={onSave} onRetire={onRetire} />;
 }
 
 /** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
-export function CredentialsView({ view, editing, onEdit, onSave, onRetire }: {
-  view: View; editing: Draft | null; onEdit: (d: Draft | null) => void;
+export function CredentialsView({ view, editing, onEdit, onSave, onRetire, tab: asked, initiallyOpen = null }: {
+  view: View; editing: Draft | null; onEdit: (d: Draft | null) => void; tab?: string; initiallyOpen?: string | null;
   onSave: (d: Draft) => Promise<void>; onRetire: (e: Entry, reason: string) => Promise<void>;
 }) {
+  const here = useTab("credentials");
+  const tab = asked ?? here;
   const top = summary(view.items);
-  const scope = SITE === "portal" ? "this site and the bank portal" : "this site and the borrower app";
   const current = editing?.version != null ? view.items.find((e) => e.key === editing.key) ?? null : null;
+  const retired = tab === "retired";
   return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>Keys and tokens</h1>
-        <p className="who">Signed in as {view.actor}</p>
-      </header>
-      <p className="lead">
-        Every key and token {scope} depend on: what it is for, where it is kept, who owns it and when it must be replaced.
-        Only names, places and dates are kept here. The keys themselves stay in Doppler, Railway or GitHub, and this page
-        refuses anything that looks like one.
-      </p>
-
-      <section className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}>
-        <p><strong>{top.text}.</strong> {top.tone !== "ok" && "Services and the Audit page show the same warning from 14 days before a date."}</p>
-        {view.can_manage && !editing && (
-          <div className="actions left">
-            <button type="button" className="ghost" onClick={() => onEdit({ ...blank })}>Add a key or token</button>
-          </div>
-        )}
-      </section>
-
-      {editing && <Editor draft={editing} entry={current} today={view.today} onCancel={() => onEdit(null)} onSave={onSave} onRetire={onRetire} />}
-
-      <table className="table">
-        <caption className="sr-only">Keys and tokens, most urgent first</caption>
-        <thead><tr>
-          <th scope="col">Key or token</th><th scope="col">Replace by</th><th scope="col">Kept in</th>
-          <th scope="col">Owner</th><th scope="col"><span className="sr-only">Edit</span></th>
-        </tr></thead>
-        <tbody>{view.items.map((e) => {
-          const due = dueText(e);
-          return (
-            <tr key={e.key}>
-              <th scope="row">
-                {e.label}
-                <br /><span className="muted">{KIND[e.kind]} · {e.purpose}</span>
-                {e.env_names && <><br /><code>{e.env_names}</code></>}
-                {e.note && <details><summary>Notes</summary><p>{e.note}</p></details>}
-              </th>
-              <td>
-                {e.due_on && <>{fmtDay(e.due_on)}<br /></>}
-                <span className={`pill ${due.pill}`}>{due.text}</span>
-                <br /><span className="muted">{basis(e)}</span>
-              </td>
-              <td>{e.stored_in}<br /><span className="muted">Used by {e.used_by}</span></td>
-              <td>{e.owner || <span className="muted">No owner</span>}</td>
-              <td>{view.can_manage && (
-                <button type="button" className="ghost" disabled={editing !== null} aria-label={`Edit ${e.label}`} onClick={() => onEdit(draftOf(e))}>Edit</button>
-              )}</td>
-            </tr>
-          );
-        })}</tbody>
-      </table>
-      {!view.can_manage && <p className="hint">You can see this register but not change it.</p>}
-
-      {view.retired.length > 0 && (
-        <details className="history">
-          <summary>Retired ({view.retired.length})</summary>
-          <ul>{view.retired.map((e) => <li key={e.key}>{e.label}, retired {fmtDay(e.retired_at?.slice(0, 10) ?? null)}{e.updated_by ? ` by ${e.updated_by}` : ""}</li>)}</ul>
-        </details>
+    <Page id="credentials" tab={tab} actions={view.can_manage && !editing && <button type="button" className="primary" onClick={() => onEdit({ ...blank })}>Add a key or token</button>}>
+      {editing && <Editor key={editing.key} draft={editing} entry={current} today={view.today} onCancel={() => onEdit(null)} onSave={onSave} onRetire={onRetire} />}
+      {!retired && <p className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}><strong>{top.text}.</strong> {top.tone !== "ok" && "Services and the Audit page show the same warning from 14 days before a date."}</p>}
+      {!view.can_manage && <p className="hint" style={{ marginBottom: 14 }}>You can see this register but not change it.</p>}
+      {retired ? (
+        <List id="credentials-retired" label="Retired keys and tokens" items={view.retired} rowKey={(e) => e.key} empty="Nothing has been retired."
+          search={(e) => `${e.label} ${e.purpose}`} searchHint="Search retired keys"
+          columns={[
+            { key: "label", label: "Key or token", sort: (e) => e.label, cell: (e) => <><strong>{e.label}</strong><span className="sub">{e.purpose}</span></> },
+            { key: "kind", label: "Kind", sort: (e) => KIND[e.kind], cell: (e) => KIND[e.kind] },
+            { key: "when", label: "Retired", sort: (e) => e.retired_at, cell: (e) => fmtDay(e.retired_at?.slice(0, 10) ?? null) },
+            { key: "by", label: "By", sort: (e) => e.updated_by, cell: (e) => e.updated_by ?? "—" },
+          ]} />
+      ) : (
+        <List id="credentials" label="Keys and tokens" items={view.items} rowKey={(e) => e.key} open={initiallyOpen} empty="Nothing recorded yet."
+          search={(e) => [e.label, e.purpose, e.env_names, e.stored_in, e.used_by, e.owner].join(" ")} searchHint="Search by name, setting or place"
+          filters={[
+            { key: "state", label: "Urgency", options: [{ value: "expired", label: "Expired" }, { value: "due_soon", label: "Due soon" }, { value: "no_date", label: "No date recorded" }, { value: "ok", label: "More than 14 days" }], test: (e, v) => e.state === v },
+            { key: "kind", label: "Kind", options: optionsFrom(view.items, (e) => e.kind, (v) => KIND[v as Kind]), test: (e, v) => e.kind === v },
+            { key: "owner", label: "Owner", options: [...optionsFrom(view.items, (e) => e.owner), { value: "-", label: "No owner" }], test: (e, v) => (v === "-" ? !e.owner : e.owner === v) },
+          ]}
+          tone={(e) => (e.state === "expired" ? "danger" : e.state === "due_soon" ? "warn" : undefined)}
+          columns={[
+            { key: "label", label: "Key or token", sort: (e) => e.label, cell: (e) => <><strong>{e.label}</strong><span className="sub">{KIND[e.kind]}</span></> },
+            { key: "due", label: "Replace by", sort: (e) => e.due_on, cell: (e) => { const due = dueText(e); return <>{e.due_on && <>{fmtDay(e.due_on)} </>}<span className={`pill ${due.pill}`}>{due.text}</span></>; } },
+            { key: "stored", label: "Kept in", sort: (e) => e.stored_in, cell: (e) => e.stored_in },
+            { key: "owner", label: "Owner", sort: (e) => e.owner, cell: (e) => e.owner || <span className="muted">No owner</span> },
+          ]}
+          rowActions={view.can_manage ? (e) => <button type="button" className="ghost" disabled={editing !== null} aria-label={`Edit ${e.label}`} onClick={() => { onEdit(draftOf(e)); window.scrollTo?.({ top: 0 }); }}>Edit</button> : undefined}
+          expand={(e) => <Facts rows={[["What it is for", e.purpose], ["Used by", e.used_by], ["Setting names", e.env_names ? <code>{e.env_names}</code> : null], ["Where the date comes from", basis(e)], ["Notes", e.note]]} />} />
       )}
-    </main>
+    </Page>
   );
 }
 

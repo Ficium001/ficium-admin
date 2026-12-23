@@ -1,143 +1,103 @@
-import { useCallback, useEffect, useState } from "react";
-import { search, openClient, requestAccess, decideAccess, type ClientRow, type Client, type AccessRequest } from "./api";
+import { useCallback, useState } from "react";
+import History from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, WaitingNote } from "../ui/Page";
+import { useParts } from "../ui/route";
+import { search, openClient, requestAccess, type ClientRow, type Client } from "./api";
 
 const MIN_REASON = 10;
-const fmt = (s: string | null) => (s ? new Date(s).toLocaleString("en-MU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "never");
+const fmt = (s: string | null) => (s ? new Date(s).toLocaleString("en-MU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never");
 const mur = (n: number) => `MUR ${Number(n).toLocaleString("en-MU")}`;
+const cap = (s: string) => { const t = s.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const access = (r: { suspended: boolean; closed: boolean }) => (r.closed ? "Closed" : r.suspended ? "Suspended" : "Active");
+const KYC: Record<string, string> = { verified: "ok", rejected: "danger", pending: "warn", under_review: "warn" };
+
+// The last results, so opening a borrower and coming back doesn't search (and record a search) again.
+let last: { term: string; rows: ClientRow[] } | null = null;
 
 export default function ClientsPage() {
-  const [q, setQ] = useState("");
-  const [rows, setRows] = useState<ClientRow[] | null>(null);
-  const [pending, setPending] = useState<AccessRequest[]>([]);
-  const [canApprove, setCanApprove] = useState(false);
+  const id = useParts()[1];
+  return id ? <ClientView key={id} id={id} /> : <Lookup />;
+}
+
+function Lookup() {
+  const [q, setQ] = useState(last?.term ?? "");
+  const [found, setFound] = useState(last);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-
-  const run = useCallback(async (term: string) => {
-    setErr(""); setBusy(true);
-    try {
-      const d = await search(term);
-      setRows(term ? d.clients : null); setPending(d.pending); setCanApprove(d.can_approve);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  }, []);
-  useEffect(() => { void run(""); }, [run]);
-
-  if (open) return <ClientView id={open} onBack={() => { setOpen(null); void run(q.trim()); }} />;
   const term = q.trim();
+  const run = useCallback(async (t: string) => {
+    setErr(""); setBusy(true);
+    try { last = { term: t, rows: (await search(t)).clients }; setFound(last); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }, []);
   return (
-    <main>
-      <h1>Borrowers</h1>
-      <p className="lead muted">Look a borrower up by email, name or id. Every search and every borrower you open is recorded in the audit log.</p>
-
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (term.length >= 3) void run(term); }}>
-        <label htmlFor="client-q" className="sr-only">Search borrowers</label>
-        <input id="client-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100}
-          placeholder="Email, name or borrower id (at least 3 characters)" autoComplete="off" />
+    <Page id="clients">
+      <form className="list-tools" onSubmit={(e) => { e.preventDefault(); if (term.length >= 3) void run(term); }}>
+        <div className="list-search" style={{ maxWidth: 460, flexBasis: 320 }}>
+          <label htmlFor="client-q" className="sr-only">Search borrowers</label>
+          <input id="client-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} style={{ paddingLeft: 12 }}
+            placeholder="Email, name or borrower id (3 characters or more)" autoComplete="off" />
+        </div>
         <button type="submit" className="primary" disabled={busy || term.length < 3}>{busy ? "Searching…" : "Search"}</button>
       </form>
       {err && <p className="err" role="alert">{err}</p>}
-
-      {rows && (
-        <section>
-          <h2>Results ({rows.length})</h2>
-          {rows.length === 0 ? <p className="muted">No borrower matches.</p> : (
-            <ol className="cases">{rows.map((r) => (
-              <li key={r.client_id}>
-                <button type="button" className="case-row" onClick={() => setOpen(r.client_id)}>
-                  <strong>{r.full_name ?? "Unnamed borrower"}</strong>
-                  <span className="muted"> · {r.email ?? "no email"} · joined {fmt(r.created_at)}</span>
-                  <span className="tag">KYC {r.kyc_status}</span>
-                  {r.suspended && <span className="tag">suspended</span>}
-                  {r.closed && <span className="tag">closed</span>}
-                </button>
-              </li>
-            ))}</ol>
-          )}
-        </section>
+      {!found ? <p className="empty-box">Search for a borrower to see their account, requests and access.</p> : (
+        <List key={found.term} id={`borrowers-${found.term}`} label={`Borrowers matching “${found.term}”`} items={found.rows} rowKey={(r) => r.client_id} href={(r) => `#clients/${r.client_id}`} empty={`No borrower matches “${found.term}”.`}
+          filters={[
+            { key: "kyc", label: "KYC", options: optionsFrom(found.rows, (r) => r.kyc_status, cap), test: (r, v) => r.kyc_status === v },
+            { key: "access", label: "Access", options: optionsFrom(found.rows, access), test: (r, v) => access(r) === v },
+          ]}
+          columns={[
+            { key: "name", label: "Borrower", sort: (r) => r.full_name, cell: (r) => <><strong>{r.full_name ?? "Unnamed borrower"}</strong><span className="sub">{r.email ?? "No email"}</span></> },
+            { key: "kyc", label: "KYC", sort: (r) => r.kyc_status, cell: (r) => <span className={`pill ${KYC[r.kyc_status] ?? ""}`}>{cap(r.kyc_status)}</span> },
+            { key: "access", label: "Access", sort: access, cell: (r) => <span className={`pill ${r.suspended && !r.closed ? "danger" : ""}`}>{access(r)}</span> },
+            { key: "joined", label: "Joined", sort: (r) => r.created_at, cell: (r) => fmt(r.created_at) },
+          ]} />
       )}
-
-      <section className="history">
-        <h2>Waiting for a second admin ({pending.length})</h2>
-        {pending.length === 0 ? <p className="muted">No suspension or reinstatement is waiting.</p> : (
-          <ol className="cases">{pending.map((p) => (
-            <li key={p.id}>
-              <button type="button" className="case-row" onClick={() => setOpen(p.client_id)}>
-                <strong>{p.action === "suspend" ? "Suspend" : "Reinstate"}</strong>
-                <span className="muted"> · asked by {p.maker} on {fmt(p.created_at)} · expires {fmt(p.expires_at)}</span>
-                {p.mine ? <span className="tag">yours</span> : canApprove ? <span className="tag">needs you</span> : null}
-              </button>
-            </li>
-          ))}</ol>
-        )}
-      </section>
-    </main>
+    </Page>
   );
 }
 
-function ClientView({ id, onBack }: { id: string; onBack: () => void }) {
-  const [c, setC] = useState<Client | null>(null);
-  const [reqs, setReqs] = useState<AccessRequest[]>([]);
-  const [perm, setPerm] = useState({ can_request: false, can_approve: false });
-  const [err, setErr] = useState("");
-  const load = useCallback(() => {
-    setErr("");
-    openClient(id).then((d) => { setC(d.client); setReqs(d.requests); setPerm({ can_request: d.can_request, can_approve: d.can_approve }); })
-      .catch((e) => setErr(e.message));
-  }, [id]);
-  useEffect(load, [load]);
+const BACK = { href: "#clients", label: "Borrowers" };
 
-  if (err) return <main><button type="button" className="ghost" onClick={onBack}>← Back</button><p className="err" role="alert">{err}</p></main>;
-  if (!c) return <main><p className="muted">Opening borrower…</p></main>;
-  const pending = reqs.find((r) => r.status === "pending");
-  const counts = Object.entries(c.requests);
+function ClientView({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => openClient(id), [id]);
+  if (!data) return <Pending id="clients" back={BACK} error={error} retry={reload} />;
+  const c = data.client;
+  const pending = data.requests.find((r) => r.status === "pending");
   return (
-    <main>
-      <button type="button" className="ghost" onClick={onBack}>← Back to search</button>
-      <h1>{c.full_name ?? "Unnamed borrower"}</h1>
-      <p className="muted">
-        {c.email ?? "no email"}{c.email_confirmed ? "" : " (not confirmed)"}{c.phone_last4 ? ` · phone ••••${c.phone_last4}` : ""}
-        {c.country ? ` · ${c.country}` : ""} · joined {fmt(c.created_at)} · last sign-in {fmt(c.last_sign_in_at)}
-      </p>
-      <p>
-        <span className="tag">KYC {c.kyc_status}</span>
-        {c.suspended && <span className="tag">suspended</span>}
-        {c.closed_at && <span className="tag">closed {fmt(c.closed_at)} · records kept until {c.retain_until}</span>}
-      </p>
-      <p className="hint">Borrower id {c.client_id}</p>
+    <Page id="clients" back={BACK} title={c.full_name ?? "Unnamed borrower"} about={c.email ?? "No email"}
+      actions={<span className="pills"><span className={`pill ${KYC[c.kyc_status] ?? ""}`}>KYC {cap(c.kyc_status).toLowerCase()}</span>
+        <span className={`pill ${c.closed_at ? "" : c.suspended ? "danger" : "ok"}`}>{access({ suspended: c.suspended, closed: !!c.closed_at })}</span></span>}>
+      <Facts rows={[
+        ["Email confirmed", c.email_confirmed ? "Yes" : "No"], ["Phone", c.phone_last4 ? `Ends in ${c.phone_last4}` : null], ["Country", c.country], ["Joined", fmt(c.created_at)],
+        ["Last sign-in", fmt(c.last_sign_in_at)], ["Closed", c.closed_at ? `${fmt(c.closed_at)}. Records kept until ${c.retain_until}` : null], ["Borrower id", <code>{c.client_id}</code>],
+      ]} />
 
-      <section className="history">
-        <h2>Requests</h2>
-        {counts.length === 0 ? <p className="muted">No requests.</p> : (
-          <p>{counts.map(([s, n]) => <span key={s} className="tag">{s} {n}</span>)}</p>
-        )}
-        {c.recent_requests.length > 0 && (
-          <ul>{c.recent_requests.map((r) => (
-            <li key={r.id}>{r.product_type.replace(/_/g, " ")} · {mur(r.amount)} · {r.status} · {fmt(r.created_at)}</li>
-          ))}</ul>
-        )}
+      <section className="section"><h2>Requests</h2>
+        <List id="client-requests" label="Recent requests" items={c.recent_requests} rowKey={(r) => r.id} empty="No requests." initialSort={{ key: "at", dir: "desc" }}
+          filters={[{ key: "status", label: "Status", options: optionsFrom(c.recent_requests, (r) => r.status, cap), test: (r, v) => r.status === v }]}
+          columns={[
+            { key: "product", label: "Product", sort: (r) => r.product_type, cell: (r) => <strong>{cap(r.product_type)}</strong> },
+            { key: "amount", label: "Amount", num: true, sort: (r) => Number(r.amount), cell: (r) => mur(r.amount) },
+            { key: "status", label: "Status", sort: (r) => r.status, cell: (r) => <span className="pill">{cap(r.status)}</span> },
+            { key: "at", label: "Posted", sort: (r) => r.created_at, cell: (r) => fmt(r.created_at) },
+          ]} />
+        {Object.keys(c.requests).length > 0 && <p className="hint" style={{ marginTop: 10 }}>All time: {Object.entries(c.requests).map(([s, n]) => `${n} ${s.replace(/_/g, " ")}`).join(", ")}.</p>}
       </section>
 
-      <section className="history">
-        <h2>Access</h2>
-        {pending ? <PendingDecision r={pending} canApprove={perm.can_approve} onDone={load} />
+      <section className="section"><h2>Access</h2>
+        {pending ? <WaitingNote id={pending.id}>{pending.action === "suspend" ? "A suspension" : "A reinstatement"} is waiting for a second admin.</WaitingNote>
           : c.closed_at ? <p className="muted">The account is closed. Nothing to change.</p>
-          : perm.can_request ? <AskForm client={c} onDone={load} />
+          : data.can_request ? <AskForm client={c} onDone={reload} />
           : <p className="muted">You can look borrowers up but not suspend or reinstate them.</p>}
-        {reqs.filter((r) => r.status !== "pending").length > 0 && (
-          <>
-            <h3>History</h3>
-            <ul>{reqs.filter((r) => r.status !== "pending").map((r) => (
-              <li key={r.id}>
-                <strong>{r.action}</strong> {r.status} · asked by {r.maker} {fmt(r.created_at)}
-                {r.checker ? ` · ${r.status} by ${r.checker} ${fmt(r.decided_at)}` : ""}: “{r.reason}”
-                {r.decision_note ? <span className="hint"> Note: {r.decision_note}</span> : null}
-              </li>
-            ))}</ul>
-          </>
-        )}
       </section>
-    </main>
+      {data.requests.some((r) => r.status !== "pending") && <section className="section"><h2>Access history</h2>
+        <History id="client-access" label="Access history" items={data.requests.filter((r) => r.status !== "pending").map((r) => ({
+          id: r.id, title: r.action === "suspend" ? "Suspend" : "Reinstate", outcome: r.status, by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at, reason: r.reason, note: r.decision_note }))} />
+      </section>}
+    </Page>
   );
 }
 
@@ -167,47 +127,6 @@ function AskForm({ client, onDone }: { client: Client; onDone: () => void }) {
           {busy ? "Sending…" : action === "suspend" ? "Ask to suspend" : "Ask to reinstate"}
         </button>
       </div>
-    </div>
-  );
-}
-
-function PendingDecision({ r, canApprove, onDone }: { r: AccessRequest; canApprove: boolean; onDone: () => void }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState<"" | "approve" | "reject" | "withdraw">("");
-  const [err, setErr] = useState("");
-  const go = async (op: "approve" | "reject" | "withdraw") => {
-    setBusy(op); setErr("");
-    try { await decideAccess(op, r, note.trim() || undefined); onDone(); } catch (e) { setErr((e as Error).message); setBusy(""); }
-  };
-  return (
-    <div className="confirm" role="group" aria-label="Pending request">
-      <p className="status warn">
-        <strong>{r.action === "suspend" ? "Suspension" : "Reinstatement"} requested</strong> by {r.maker} on {fmt(r.created_at)}: “{r.reason}”.
-        Expires {fmt(r.expires_at)}.
-      </p>
-      {r.mine ? (
-        <>
-          <p className="hint">You asked for this, so another admin must approve it.</p>
-          {err && <p className="err" role="alert">{err}</p>}
-          <div className="actions">
-            <button type="button" className="ghost" disabled={!!busy} onClick={() => go("withdraw")}>{busy === "withdraw" ? "Withdrawing…" : "Withdraw my request"}</button>
-          </div>
-        </>
-      ) : canApprove ? (
-        <>
-          <label htmlFor="access-note">Note (required to reject)</label>
-          <textarea id="access-note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-          {err && <p className="err" role="alert">{err}</p>}
-          <div className="actions">
-            <button type="button" className="ghost" disabled={!!busy || note.trim().length < MIN_REASON} onClick={() => go("reject")}>
-              {busy === "reject" ? "Rejecting…" : "Reject"}
-            </button>
-            <button type="button" className={r.action === "suspend" ? "primary destructive" : "primary"} disabled={!!busy} onClick={() => go("approve")}>
-              {busy === "approve" ? "Approving…" : r.action === "suspend" ? "Approve suspension" : "Approve reinstatement"}
-            </button>
-          </div>
-        </>
-      ) : <p className="muted">Waiting for an admin who can approve.</p>}
     </div>
   );
 }

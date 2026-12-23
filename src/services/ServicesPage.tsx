@@ -7,6 +7,8 @@
  * read-only, so it can be run at any time; the page sends a service's name, never an address.
  */
 import { useEffect, useState } from "react";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, useTab } from "../ui/Page";
 import { load, test, type Loaded, type Result, type Service, type Status } from "./api";
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -42,8 +44,7 @@ export default function ServicesPage() {
   };
   useEffect(() => { void refresh(); }, []);
 
-  if (error && !state) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell wide"><p className="muted">Testing services…</p></main>;
+  if (!state) return <Pending id="services" error={error} retry={refresh} />;
 
   const onTest = async (key: string) => {
     setBusy(key);
@@ -57,103 +58,64 @@ export default function ServicesPage() {
   return <ServicesView state={state} busy={busy} error={error} onTest={onTest} onTestAll={refresh} />;
 }
 
-/** Deploy rows (latest production build per project) are shown apart from the live tests. */
+/** Deploy rows (latest build per project) have their own tab, apart from the live tests. */
 const isDeploy = (key: string) => key.startsWith("deploy_");
 /** Only ever a link the server allowed (GitHub or Railway, https); checked again here. */
 const safeLink = (u: string | undefined) => (u && /^https:\/\/(github\.com|railway\.com|railway\.app)\//.test(u) ? u : undefined);
 
-/** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
-export function ServicesView({ state, busy, error, onTest, onTestAll }: {
-  state: Loaded; busy: string | null; error: string;
-  onTest: (key: string) => void; onTestAll: () => void;
-}) {
-  const results = new Map(state.results.map((r) => [r.key, r]));
-  const top = summary(state.results);
-  return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>Services</h1>
-        <p className="who">Signed in as {state.actor}</p>
-      </header>
-      <p className="lead">
-        Every service this site depends on, and whether it is answering right now. Each test only reads, so you can run
-        it at any time. For how much traffic each connection carried and how much of it failed, see API traffic.
-      </p>
-
-      <section className={`status ${top.pill === "danger" ? "danger" : top.pill === "warn" ? "warn" : top.pill === "ok" ? "ok" : ""}`} role="status">
-        <p><strong>{top.text}.</strong> Tested at {fmtTime(state.checked_at)}.</p>
-        <div className="actions left">
-          <button type="button" className="ghost" disabled={busy !== null} onClick={onTestAll}>
-            {busy === "all" ? "Testing…" : "Test all again"}
-          </button>
-        </div>
-      </section>
-      {error && <p className="err" role="alert">{error}</p>}
-
-      <Table caption="Services and their current status" first="Service"
-        services={state.services.filter((s) => !isDeploy(s.key))} results={results} busy={busy} onTest={onTest} />
-      {state.services.some((s) => isDeploy(s.key)) && <>
-        <h2 className="group">Latest deploys</h2>
-        <p className="hint">
-          Whether the newest commit on main of each project reached this environment, as GitHub Actions (websites) and Railway (APIs) report it to GitHub.
-          A failed deploy leaves the previous version running, so nothing merged since is live.
-        </p>
-        <Table caption="Latest production deploy per project" first="Project"
-          services={state.services.filter((s) => isDeploy(s.key))} results={results} busy={busy} onTest={onTest} />
-      </>}
-      <p className="hint">
-        A test sends a service's name to this site's server, which runs a fixed, read-only check: no address is ever taken
-        from the page. The same service is not tested twice within 3 seconds.
-      </p>
-    </main>
-  );
-}
-
-function Table({ caption, first, services, results, busy, onTest }: {
-  caption: string; first: string; services: Service[]; results: Map<string, Result>; busy: string | null; onTest: (k: string) => void;
-}) {
-  return (
-    <table className="table">
-      <caption className="sr-only">{caption}</caption>
-      <thead><tr>
-        <th scope="col">{first}</th><th scope="col">Status</th><th scope="col" className="num">Answered in</th>
-        <th scope="col">Last tested</th><th scope="col"><span className="sr-only">Test</span></th>
-      </tr></thead>
-      <tbody>{services.map((s) => <Row key={s.key} s={s} r={results.get(s.key)} busy={busy} onTest={onTest} />)}</tbody>
-    </table>
-  );
-}
-
 /** A deploy is not "running": it went live or it failed. */
 const DEPLOY_TEXT: Partial<Record<Status, string>> = { up: "Deployed", down: "Failed" };
+/** Worst first when sorted by status. */
+const RANK: Record<Status, number> = { down: 0, attention: 1, not_configured: 2, slow: 3, unknown: 4, up: 5 };
 
-function Row({ s, r, busy, onTest }: { s: Service; r: Result | undefined; busy: string | null; onTest: (k: string) => void }) {
-  const status = r?.status ?? "unknown";
-  const st = { ...STATUS[status], ...(isDeploy(s.key) && DEPLOY_TEXT[status] ? { text: DEPLOY_TEXT[status]! } : {}) };
+/** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
+export function ServicesView({ state, busy, error, onTest, onTestAll, tab: asked }: {
+  state: Loaded; busy: string | null; error: string; tab?: string;
+  onTest: (key: string) => void; onTestAll: () => void;
+}) {
+  const here = useTab("services");
+  const tab = asked ?? here;
+  const results = new Map(state.results.map((r) => [r.key, r]));
+  const deploys = tab === "deploys";
+  const list = state.services.filter((s) => isDeploy(s.key) === deploys);
+  const top = summary(state.results);
+  const status = (s: Service) => results.get(s.key)?.status ?? "unknown";
+  const word = (s: Service) => { const st = status(s); return { ...STATUS[st], ...(deploys && DEPLOY_TEXT[st] ? { text: DEPLOY_TEXT[st]! } : {}) }; };
+  const words = [...new Map(list.map((s) => [word(s).text, status(s)])).keys()];
   return (
-    <tr>
-      <th scope="row">
-        {s.label}
-        <br /><span className="muted">{s.runs_on} · {s.what}</span>
-        <details>
-          <summary>What this test checks</summary>
-          <p><strong>Proves:</strong> {s.proves}</p>
-          <p><strong>Does not prove:</strong> {s.blind_to}</p>
-        </details>
-      </th>
-      <td>
-        <span className={`pill ${st.pill}`}>{st.text}</span>
-        {r?.detail && <><br /><span className="muted">{r.detail}</span></>}
-        {safeLink(r?.link) && <><br /><a href={safeLink(r?.link)} target="_blank" rel="noopener noreferrer">Open the build log</a></>}
-        {(status === "down" || status === "attention") && <><br /><a href={`#incidents/new/${s.key}`}>Report an incident</a></>}
-      </td>
-      <td className="num">{millis(r?.ms ?? null)}</td>
-      <td>{r ? fmtTime(r.checked_at) : "—"}</td>
-      <td>
-        <button type="button" className="ghost" disabled={busy !== null} aria-label={`Test ${s.label}`} onClick={() => onTest(s.key)}>
-          {busy === s.key ? "Testing…" : "Test"}
-        </button>
-      </td>
-    </tr>
+    <Page id="services" tab={tab} actions={<button type="button" className="ghost" disabled={busy !== null} onClick={onTestAll}>{busy === "all" ? "Testing…" : "Test all again"}</button>}>
+      <p className={`status ${top.pill}`} role="status"><strong>{top.text}.</strong> Tested at {fmtTime(state.checked_at)}.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      <List key={tab} id={`services-${tab}`} label={deploys ? "Latest deploys" : "Services"} items={list} rowKey={(s) => s.key} pageSize={50}
+        empty={deploys ? "No deploys are reported to this site." : "No services to test."}
+        search={(s) => [s.label, s.what, s.runs_on, results.get(s.key)?.detail].join(" ")} searchHint={deploys ? "Search projects" : "Search services"}
+        filters={[
+          { key: "status", label: "Status", options: words.map((w) => ({ value: w, label: w })), test: (s, v) => word(s).text === v },
+          { key: "on", label: "Runs on", options: optionsFrom(list, (s) => s.runs_on), test: (s, v) => s.runs_on === v },
+        ]}
+        tone={(s) => (status(s) === "down" ? "danger" : status(s) === "attention" ? "warn" : undefined)}
+        columns={[
+          { key: "label", label: deploys ? "Project" : "Service", sort: (s) => s.label, cell: (s) => <><strong>{s.label}</strong><span className="sub">{s.runs_on}</span></> },
+          { key: "status", label: "Status", sort: (s) => RANK[status(s)], cell: (s) => { const r = results.get(s.key), w = word(s); return <>
+            <span className={`pill ${w.pill}`}>{w.text}</span>{r?.detail && <span className="sub">{r.detail}</span>}
+            {(status(s) === "down" || status(s) === "attention") && <a href={`#incidents/new/${s.key}`}>Report an incident</a>}</>; } },
+          { key: "ms", label: "Answered in", num: true, sort: (s) => results.get(s.key)?.ms, cell: (s) => millis(results.get(s.key)?.ms ?? null) },
+          { key: "at", label: "Last tested", sort: (s) => results.get(s.key)?.checked_at, cell: (s) => { const r = results.get(s.key); return r ? fmtTime(r.checked_at) : "—"; } },
+        ]}
+        rowActions={(s) => <button type="button" className="ghost" disabled={busy !== null} aria-label={`Test ${s.label}`} onClick={() => onTest(s.key)}>{busy === s.key ? "Testing…" : "Test"}</button>}
+        expand={(s) => <About s={s} r={results.get(s.key)} />} />
+      {deploys && <p className="hint">A failed deploy leaves the previous version running, so nothing merged since is live.</p>}
+    </Page>
+  );
+}
+
+/** What a test proves and what it can't, and the build log when there is one. */
+export function About({ s, r }: { s: Service; r: Result | undefined }) {
+  const log = safeLink(r?.link);
+  return (
+    <div className="stack">
+      <Facts rows={[["What it does", s.what], ["This test proves", s.proves], ["It does not prove", s.blind_to]]} />
+      {log && <p><a href={log} target="_blank" rel="noopener noreferrer">Open the build log</a></p>}
+    </div>
   );
 }

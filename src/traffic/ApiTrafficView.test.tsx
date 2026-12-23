@@ -4,8 +4,8 @@ import { TrafficView } from "./ApiTrafficPage";
 import type { Channel, Loaded, ResumeRequest, Stats } from "./api";
 
 const noop = async () => undefined;
-const html = (s: Loaded) => renderToStaticMarkup(<TrafficView state={s} onRefresh={() => undefined} onPause={noop} onAskResume={noop} onDecide={noop} />);
-const text = (s: Loaded) => html(s).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+const html = (s: Loaded, tab = "out", open: string | null = "kyc.aws_out") => renderToStaticMarkup(<TrafficView tab={tab} initiallyOpen={open} state={s} onRefresh={() => undefined} onPause={noop} onAskResume={noop} />);
+const text = (s: Loaded, tab = "out", open: string | null = "kyc.aws_out") => html(s, tab, open).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 const stats = (o: Partial<Stats> = {}): Stats => ({
   key: "kyc.aws_out", total: 200, ok: 190, client_errors: 4, server_errors: 6, network_errors: 0, blocked: 0, p50_ms: 140, p95_ms: 2200,
@@ -32,13 +32,12 @@ const pending = (o: Partial<ResumeRequest> = {}): ResumeRequest => ({
 });
 
 describe("API traffic page", () => {
-  it("groups channels into coming in and going out, with totals", () => {
-    const t = text(base);
-    expect(t.indexOf("Coming in")).toBeLessThan(t.indexOf("Going out"));
-    expect(t).toContain("Events from the bank portal");
-    expect(t).toContain("Face and liveness checks");
-    expect(t).toContain("250"); expect(t).toContain("calls in 24 h");   // 50 + 200
-    expect(t).toContain("2.4%");                                         // 6 of 250 failed
+  it("keeps channels coming in apart from those going out, each with its totals", () => {
+    const inside = text(base, "in"), outside = text(base);
+    expect(inside).toContain("Events from the bank portal"); expect(inside).not.toContain("Face and liveness checks");
+    expect(outside).toContain("Face and liveness checks"); expect(outside).not.toContain("Events from the bank portal");
+    expect(inside).toMatch(/Calls in 24 h 50 /);
+    expect(outside).toMatch(/Calls in 24 h 200 .*Failed 3\.0%/);           // 6 of 200 failed
   });
 
   it("shows failures apart from refusals, the last failure, and speed", () => {
@@ -51,8 +50,8 @@ describe("API traffic page", () => {
 
   it("the admin channel is never offered a pause, and says why", () => {
     const only = { ...base, channels: [base.channels[1]] };
-    const t = text(only);
-    expect(t).toContain("cannot be paused");
+    const t = text(only, "in", "admin.channel");
+    expect(t).toContain("This channel cannot be paused. It cannot be paused.");
     expect(t).not.toContain("Pause…");
   });
 
@@ -73,20 +72,14 @@ describe("API traffic page", () => {
   it("read-only admins see everything and cannot act", () => {
     const t = text({ ...base, can_control: false });
     expect(t).toContain("You can see this page but not change channels");
-    expect(html({ ...base, can_control: false })).toMatch(/disabled=""[^>]*>Pause…/);
+    expect(t).not.toContain("Pause…");
   });
 
-  it("a waiting resume request: the maker can withdraw, a different admin can approve, nobody approves their own", () => {
-    const paused = (r: ResumeRequest, canApprove = true) => text({ ...base, can_approve: canApprove, channels: [ch({ state: "paused", version: 1 })], requests: [r] });
-    const other = paused(pending());
-    expect(other).toContain("pj@ficium.net asked to resume");
-    expect(other).toContain("Approve: resume traffic");
-    expect(other).not.toContain("Withdraw request");
-    const mine = paused(pending({ mine: true }));
-    expect(mine).toContain("You asked");
-    expect(mine).toContain("Withdraw request");
-    expect(mine).not.toContain("Approve: resume traffic");
-    expect(paused(pending(), false)).not.toContain("Approve: resume traffic");
+  it("a waiting resume request is decided in Approvals, not here", () => {
+    const s = { ...base, channels: [ch({ state: "paused", version: 1 })], requests: [pending()] };
+    expect(text(s)).toContain("Resuming is waiting for a second admin.");
+    expect(html(s)).toContain(`href="#approvals/${pending().id}"`);
+    expect(text(s)).not.toContain("Ask to resume…");
   });
 
   it("missing numbers are said, not shown as zero", () => {
@@ -97,8 +90,7 @@ describe("API traffic page", () => {
   });
 
   it("past resume requests are listed with who decided", () => {
-    const t = text({ ...base, requests: [pending({ status: "rejected", checker: "pj@ficium.net", decision_note: "review not finished", decided_at: "2026-11-17T02:00:00Z" })] });
-    expect(t).toContain("rejected by pj@ficium.net");
-    expect(t).toContain("review not finished");
+    const t = text({ ...base, requests: [pending({ status: "rejected", checker: "pj@ficium.net", decision_note: "review not finished", decided_at: "2026-11-17T02:00:00Z" })] }, "history");
+    expect(t).toMatch(/Resume Face and liveness checks Rejected pj@ficium\.net pj@ficium\.net/);
   });
 });

@@ -3,68 +3,46 @@
  * date, before it can bid. Changing the list is four-eyes (doc_type.set): it moves every
  * affected bank's ability to bid. Types are retired, never deleted.
  */
-import { useEffect, useState } from "react";
-import ChangeTable from "../shared/ChangeTable";
-import Decisions from "../shared/Decisions";
-import {
-  loadDocTypes, askDocType, approveDocType, rejectDocType, withdrawDocType,
-  type DocType, type DocTypeDraft, type DocTypeRequest, type DocTypesView,
-} from "./api";
+import { useState } from "react";
+import List from "../ui/List";
+import { WaitingNote } from "../ui/Page";
+import { askDocType, type DocType, type DocTypeDraft, type DocTypesView } from "./api";
 
 const TYPE_LABEL: Record<string, string> = {
   commercial_bank: "Commercial banks", fintech: "Fintechs", micro_credit: "Micro-credit", leasing: "Leasing",
   insurance: "Insurance", cooperative: "Cooperatives", other: "Other",
 };
 const TYPES = Object.keys(TYPE_LABEL);
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 export const appliesText = (a: string[] | null) => (a && a.length ? a.map((t) => TYPE_LABEL[t] ?? t).join(", ") : "Every bank");
 /** A code from a name: "Board resolution (2026)" -> "board_resolution_2026". */
 export const codeFrom = (label: string) =>
   label.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^[^a-z]+/, "").slice(0, 41);
 export const CODE = /^[a-z][a-z0-9_]{2,40}$/;
 
-export default function DocTypes({ me }: { me: string }) {
-  const [view, setView] = useState<DocTypesView | null>(null);
-  const [err, setErr] = useState("");
-  const [editing, setEditing] = useState<DocType | "new" | null>(null);
-  const refresh = () => loadDocTypes().then((v) => { setView(v); setErr(""); }).catch((e) => setErr(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (err && !view) return <p className="err" role="alert">{err}</p>;
-  if (!view) return <p className="muted">Loading required documents…</p>;
-  const pending = view.requests.filter((r) => r.status === "pending");
-  const decided = view.requests.filter((r) => r.status !== "pending").slice(0, 30);
-  const waiting = (code: string) => pending.some((r) => r.target_key === code);
-
+export default function DocTypes({ view, onChange }: { view: DocTypesView; onChange: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const waiting = (code: string) => view.requests.find((r) => r.status === "pending" && r.target_key === code);
+  const taken = view.doc_types.map((t) => t.code);
   return (
-    <>
-      <p className="lead muted">What a bank must hold, approved and in date, before it can bid. A change needs a second admin.</p>
-      {pending.length > 0 && <ul className="board">{pending.map((r) =>
-        <PendingType key={r.id} r={r} mine={r.maker_email.toLowerCase() === me} onDone={refresh} />)}</ul>}
-      <table className="table">
-        <thead><tr><th>Document</th><th>Required to bid</th><th>Applies to</th><th>Uploaded</th><th /></tr></thead>
-        <tbody>{view.doc_types.map((t) => (
-          <tr key={t.id} className={t.retired_at ? "muted" : ""}>
-            <td><strong>{t.label}</strong>{t.retired_at && <span className="tag">Retired</span>}
-              <div className="hint">{t.code}{t.description ? ` · ${t.description}` : ""}</div></td>
-            <td>{t.is_mandatory ? "Yes" : "Optional"}</td>
-            <td>{appliesText(t.applies_to)}</td>
-            <td>{String(t.documents)}</td>
-            <td>{waiting(t.code) ? <span className="hint">Change waiting</span>
-              : <button className="ghost" onClick={() => setEditing(t)}>Change</button>}</td>
-          </tr>))}</tbody>
-      </table>
-      {editing ? <TypeForm t={editing === "new" ? null : editing} taken={view.doc_types.map((t) => t.code)}
-        onCancel={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />
-        : <div className="actions left"><button className="ghost" onClick={() => setEditing("new")}>Add a document type</button></div>}
-      <h3>Decisions</h3>
-      <Decisions empty="None yet."
-        items={decided.map((r) => ({
-          id: r.id, title: r.target_label, when: r.decided_at, note: r.decision_note ?? r.reason,
-          outcome: `${r.status}${r.checker_email ? ` by ${r.checker_email}` : ""} (asked by ${r.maker_email})`,
-          body: <ChangeTable r={r} decided />,
-        }))} />
-    </>
+    <div className="stack">
+      {adding ? <TypeForm t={null} taken={taken} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); onChange(); }} />
+        : <div className="actions left"><button className="primary" onClick={() => setAdding(true)}>Add a document type</button></div>}
+      <List id="doc-types" label="Required documents" items={view.doc_types} rowKey={(t) => t.id} empty="No document types yet."
+        search={(t) => `${t.label} ${t.code} ${t.description ?? ""}`} searchHint="Search documents"
+        filters={[
+          { key: "need", label: "Required", options: [{ value: "yes", label: "Required to bid" }, { value: "no", label: "Optional" }], test: (t, v) => t.is_mandatory === (v === "yes") },
+          { key: "state", label: "State", options: [{ value: "used", label: "In use" }, { value: "retired", label: "Retired" }], test: (t, v) => !!t.retired_at === (v === "retired") },
+        ]}
+        tone={(t) => (t.retired_at ? "muted" : undefined)}
+        columns={[
+          { key: "label", label: "Document", sort: (t) => t.label, cell: (t) => <><strong>{t.label}</strong>{t.retired_at && <span className="tag">Retired</span>}<span className="sub">{t.description || t.code}</span></> },
+          { key: "need", label: "Required to bid", sort: (t) => (t.is_mandatory ? 1 : 0), cell: (t) => (t.is_mandatory ? "Yes" : "Optional") },
+          { key: "who", label: "Applies to", sort: (t) => appliesText(t.applies_to), cell: (t) => appliesText(t.applies_to) },
+          { key: "n", label: "Uploaded", num: true, sort: (t) => Number(t.documents), cell: (t) => String(t.documents) },
+        ]}
+        expand={(t, close) => { const w = waiting(t.code); return w ? <WaitingNote id={w.id} />
+          : <TypeForm t={t} taken={taken} onCancel={close} onDone={() => { close(); onChange(); }} />; }} />
+    </div>
   );
 }
 
@@ -127,38 +105,5 @@ export function TypeForm({ t, taken, onCancel, onDone }:
         <button type="submit" className="primary" disabled={!ok || busy}>{busy ? "Sending…" : "Send for approval"}</button>
       </div>
     </form>
-  );
-}
-
-function PendingType({ r, mine, onDone }: { r: DocTypeRequest; mine: boolean; onDone: () => void }) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setErr("");
-    try { await fn(); onDone(); } catch (e) { setErr((e as Error).message); setBusy(false); }
-  };
-  return (
-    <li className="breaker on">
-      <div className="text">
-        <h2>Document: {r.target_label}</h2>
-        <p>Asked by {r.maker_email} · {fmt(r.created_at)}</p>
-        <p className="reason">“{r.reason}”</p>
-        <ChangeTable r={r} />
-      </div>
-      <div className="confirm">
-        {mine ? <p className="hint">You asked for this, so someone else must approve it.</p> : <>
-          <label htmlFor={`dn-${r.id}`}>Note (required to reject)</label>
-          <textarea id={`dn-${r.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-        </>}
-        {err && <p className="err" role="alert">{err}</p>}
-        <div className="actions">
-          {mine ? <button className="ghost" disabled={busy} onClick={() => run(() => withdrawDocType(r))}>Withdraw</button> : <>
-            <button className="ghost" disabled={busy || note.trim().length < 10} onClick={() => run(() => rejectDocType(r, note.trim()))}>Reject</button>
-            <button className="primary" disabled={busy} onClick={() => run(() => approveDocType(r, note.trim()))}>{busy ? "Working…" : "Approve and apply"}</button>
-          </>}
-        </div>
-      </div>
-    </li>
   );
 }

@@ -7,115 +7,69 @@
  * enforces all of that; this page only shows what the product is actually doing, and says plainly
  * when it has not heard about a change yet.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { SITE } from "../site";
-import { load, pause, askResume, decide, type Channel, type Loaded, type ResumeRequest, type View } from "./api";
+import { when as fmt } from "../shared/Decide";
+import History from "../shared/History";
+import { useLoad } from "../shared/useLoad";
+import List, { optionsFrom } from "../ui/List";
+import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
+import { load, pause, askResume, type Channel, type Loaded, type View } from "./api";
 import { failures, failRate, health, millis, num, percent } from "./health";
 
-const fmt = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const PRODUCT = SITE === "portal" ? "bank portal" : "borrower app";
-
 export default function ApiTrafficPage() {
-  const [state, setState] = useState<Loaded | null>(null);
-  const [error, setError] = useState("");
-
-  const refresh = () => load().then((s) => { setState(s); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { refresh(); }, []);
-
-  if (error && !state) return <main className="shell wide"><p className="fatal" role="alert">{error}</p></main>;
-  if (!state) return <main className="shell wide"><p className="muted">Loading API traffic…</p></main>;
-
+  const { data: state, setData, error, reload } = useLoad(load);
+  if (!state) return <Pending id="traffic" error={error} retry={reload} />;
   // A change answers with the fresh channels and requests; the live numbers are kept from the last full load.
-  const apply = (next: View) => setState({
+  const apply = (next: View) => setData({
     ...state, ...next,
-    channels: next.channels.map((c) => ({ ...c, stats: state.channels.find((o) => o.key === c.key)?.stats ?? null, applied: state.channels.find((o) => o.key === c.key)?.applied ?? null })),
+    channels: next.channels.map((c) => { const old = state.channels.find((o) => o.key === c.key); return { ...c, stats: old?.stats ?? null, applied: old?.applied ?? null }; }),
   });
-  return (
-    <TrafficView state={state} onRefresh={refresh}
-      onPause={async (c, reason) => { apply(await pause(c, reason)); refresh(); }}
-      onAskResume={async (c, reason) => apply(await askResume(c, reason))}
-      onDecide={async (op, r, note) => { apply(await decide(op, r, note)); if (op === "approve") refresh(); }} />
-  );
+  return <TrafficView state={state} onRefresh={reload}
+    onPause={async (c, reason) => { apply(await pause(c, reason)); void reload(); }}
+    onAskResume={async (c, reason) => apply(await askResume(c, reason))} />;
 }
 
 /** The page for a loaded state. No data access of its own, so it can be rendered and checked directly. */
-export function TrafficView({ state, onRefresh, onPause, onAskResume, onDecide }: {
-  state: Loaded; onRefresh: () => void;
+export function TrafficView({ state, onRefresh, onPause, onAskResume, tab: asked, initiallyOpen = null }: {
+  state: Loaded; onRefresh: () => void; tab?: string; initiallyOpen?: string | null;
   onPause: (c: Channel, reason: string) => Promise<void>;
   onAskResume: (c: Channel, reason: string) => Promise<void>;
-  onDecide: (op: "approve" | "reject" | "withdraw", r: ResumeRequest, note?: string) => Promise<void>;
 }) {
-  const [open, setOpen] = useState<string | null>(null);   // one form at a time
-  const withStats = state.channels.filter((c) => c.stats);
-  const total = withStats.reduce((n, c) => n + c.stats!.total, 0);
-  const failed = withStats.reduce((n, c) => n + failures(c.stats!), 0);
+  const here = useTab("traffic");
+  const tab = asked ?? here;
+  const list = state.channels.filter((c) => c.direction === (tab === "out" ? "outbound" : "inbound"));
+  const stats = list.flatMap((c) => (c.stats ? [c.stats] : []));
+  const total = stats.reduce((n, s) => n + s.total, 0), failed = stats.reduce((n, s) => n + failures(s), 0);
   const paused = state.channels.filter((c) => c.state === "paused").length;
-  const closed = state.requests.filter((r) => r.status !== "pending");
-  const groups: [string, string, Channel[]][] = [
-    ["Coming in", `Calls made to the ${PRODUCT}`, state.channels.filter((c) => c.direction === "inbound")],
-    ["Going out", `Calls the ${PRODUCT} makes to others`, state.channels.filter((c) => c.direction === "outbound")],
-  ];
-
+  const pending = (c: Channel) => state.requests.find((r) => r.channel_key === c.key && r.status === "pending");
+  const name = (key: string) => state.channels.find((c) => c.key === key)?.label ?? key;
   return (
-    <main className="shell wide">
-      <header className="top">
-        <h1>API traffic</h1>
-        <p className="who">Signed in as {state.actor}</p>
-      </header>
-      <p className="lead">
-        Every call that comes into the {PRODUCT} or goes out of it belongs to a channel. Here you can see how each
-        channel did in the last {state.window_hours} hours and stop one if something is wrong. Pausing takes effect at once.
-        Starting a paused channel again needs a second admin to approve. The admin channel can never be paused.
-      </p>
-
-      {state.telemetry_error && (
-        <section className="status warn" role="status">
-          <p><strong>Live numbers are missing.</strong> {state.telemetry_error}. Each channel’s state below is still correct.</p>
-        </section>
-      )}
-
-      <section className="summary" aria-label="Summary">
-        <div><strong>{num(total)}</strong><span>calls in 24 h</span></div>
-        <div><strong>{total === 0 ? "—" : percent(failed / total)}</strong><span>failed (no answer or server error)</span></div>
-        <div className={paused > 0 ? "alert" : ""}><strong>{paused}</strong><span>channel{paused === 1 ? "" : "s"} paused</span></div>
-        <div><button type="button" className="ghost" onClick={onRefresh}>Refresh</button>
-          <span>{state.generated_at ? `as of ${fmt(state.generated_at)}` : "no live numbers"}</span></div>
-      </section>
-
-      {groups.map(([title, sub, list]) => (
-        <section key={title} aria-labelledby={`g-${title}`}>
-          <h2 id={`g-${title}`} className="group">{title} <span className="muted">· {sub}</span></h2>
-          {list.length === 0 ? <p className="muted">None.</p> : (
-            <ul className="board">
-              {list.map((c) => (
-                <ChannelRow key={c.key} c={c}
-                  pending={state.requests.find((r) => r.channel_key === c.key && r.status === "pending")}
-                  canControl={state.can_control} canApprove={state.can_approve}
-                  open={open === c.key} otherOpen={open !== null && open !== c.key} onOpen={(on) => setOpen(on ? c.key : null)}
-                  onPause={async (reason) => { await onPause(c, reason); setOpen(null); }}
-                  onAskResume={async (reason) => { await onAskResume(c, reason); setOpen(null); }}
-                  onDecide={onDecide} />
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
-
-      <section className="history">
-        <h2>Past resume requests</h2>
-        {closed.length === 0
-          ? <p className="muted">None yet. Every pause and every resume is kept in the audit log with who did it and why.</p>
-          : <ol>{closed.map((r) => (
-              <li key={r.id}>
-                <p><strong>{state.channels.find((c) => c.key === r.channel_key)?.label ?? r.channel_key}</strong>: {r.status}{r.checker ? ` by ${r.checker}` : ""} · asked by {r.maker}</p>
-                <p className="reason">“{r.reason}”</p>
-                {r.decision_note && <p className="muted">{r.decision_note}</p>}
-                <time dateTime={r.decided_at ?? r.created_at}>{fmt(r.decided_at ?? r.created_at)}</time>
-              </li>))}
-            </ol>}
-      </section>
-    </main>
+    <Page id="traffic" tab={tab} actions={<button type="button" className="ghost" onClick={onRefresh}>Refresh</button>}>
+      {state.telemetry_error && <p className="status warn" role="status"><strong>Live numbers are missing.</strong> {state.telemetry_error}. Each channel’s state below is still correct.</p>}
+      {paused > 0 && <p className="status danger" role="status"><strong>{paused} channel{paused === 1 ? "" : "s"} paused.</strong></p>}
+      {tab === "history" ? <History id="traffic-history" empty="Nothing yet. Every pause and resume is kept in the audit log with who did it and why."
+          items={state.requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, title: `Resume ${name(r.channel_key)}`, outcome: r.status, by: r.checker, asked: r.maker, when: r.decided_at ?? r.created_at, reason: r.reason, note: r.decision_note }))} />
+        : <>
+          <dl className="stat-row" aria-label="Summary">
+            <div><dt>Calls in 24 h</dt><dd><strong>{num(total)}</strong><span className="muted">{state.generated_at ? `as of ${fmt(state.generated_at)}` : "no live numbers"}</span></dd></div>
+            <div className={total > 0 && failed / total >= 0.02 ? "bad" : ""}><dt>Failed</dt><dd><strong>{total === 0 ? "—" : percent(failed / total)}</strong><span className="muted">no answer or server error</span></dd></div>
+          </dl>
+          <List key={tab} id={`traffic-${tab}`} label={tab === "out" ? "Going out" : "Coming in"} items={list} rowKey={(c) => c.key} open={initiallyOpen} empty="No channels."
+            search={(c) => [c.label, c.peer, c.description, c.stats?.last_error].join(" ")} searchHint="Search channels"
+            filters={[{ key: "health", label: "Health", options: optionsFrom(list, (c) => health(c).text), test: (c, v) => health(c).text === v }]}
+            tone={(c) => (health(c).pill === "danger" ? "danger" : undefined)}
+            columns={[
+              { key: "label", label: "Channel", sort: (c) => c.label, cell: (c) => <><strong>{c.label}</strong><span className="sub">{c.peer}</span></> },
+              { key: "health", label: "Health", sort: (c) => health(c).text, cell: (c) => <span className="pills"><span className={`pill ${health(c).pill}`}>{health(c).text}</span>{pending(c) && <span className="pill warn">Resume waiting</span>}</span> },
+              { key: "calls", label: "Calls", num: true, sort: (c) => c.stats?.total, cell: (c) => (c.stats ? num(c.stats.total) : "—") },
+              { key: "failed", label: "Failed", num: true, sort: (c) => (c.stats ? failRate(c.stats) : null), cell: (c) => (c.stats ? `${num(failures(c.stats))} (${percent(failRate(c.stats))})` : "—") },
+              { key: "slow", label: "Slowest 5%", num: true, sort: (c) => c.stats?.p95_ms, cell: (c) => millis(c.stats?.p95_ms ?? null) },
+              { key: "day", label: "24 hours", cell: (c) => (c.stats && c.stats.total > 0 ? <Bars total={c.stats.hourly_total} errors={c.stats.hourly_errors} /> : "—") },
+            ]}
+            expand={(c, close) => <ChannelBody c={c} waitingId={pending(c)?.id} canControl={state.can_control} onPause={async (r) => { await onPause(c, r); close(); }} onAskResume={async (r) => { await onAskResume(c, r); close(); }} />} />
+        </>}
+    </Page>
   );
 }
 
@@ -137,64 +91,28 @@ function Bars({ total, errors }: { total: number[]; errors: number[] }) {
   );
 }
 
-function ChannelRow({ c, pending, canControl, canApprove, open, otherOpen, onOpen, onPause, onAskResume, onDecide }: {
-  c: Channel; pending: ResumeRequest | undefined; canControl: boolean; canApprove: boolean;
-  open: boolean; otherOpen: boolean; onOpen: (on: boolean) => void;
-  onPause: (reason: string) => Promise<void>; onAskResume: (reason: string) => Promise<void>;
-  onDecide: (op: "approve" | "reject" | "withdraw", r: ResumeRequest, note?: string) => Promise<void>;
+function ChannelBody({ c, waitingId, canControl, onPause, onAskResume }: {
+  c: Channel; waitingId: string | undefined; canControl: boolean; onPause: (reason: string) => Promise<void>; onAskResume: (reason: string) => Promise<void>;
 }) {
-  const h = health(c), s = c.stats;
+  const [open, setOpen] = useState(false);
+  const s = c.stats, on = c.state === "enabled";
   return (
-    <li className={`chan ${c.state === "paused" ? "off" : ""}`}>
-      <div className="row">
-        <div className="text">
-          <h3>{c.label} <span className="tag">{c.peer}</span> {!c.pausable && <span className="tag">cannot be paused</span>}</h3>
-          <p>{c.description}</p>
-        </div>
-        <span className={`pill ${h.pill}`}>{h.text}</span>
-      </div>
-
-      {s && s.total > 0 ? (
-        <div className="figures">
-          <dl>
-            <div><dt>Calls</dt><dd>{num(s.total)}</dd></div>
-            <div><dt>Failed</dt><dd className={failRate(s) >= 0.02 ? "bad" : ""}>{num(failures(s))} <span className="muted">({percent(failRate(s))})</span></dd></div>
-            <div><dt>Refused (4xx)</dt><dd>{num(s.client_errors)}</dd></div>
-            <div><dt>Held by a pause</dt><dd>{num(s.blocked)}</dd></div>
-            <div><dt>Typical / slowest 5%</dt><dd>{millis(s.p50_ms)} / {millis(s.p95_ms)}</dd></div>
-          </dl>
-          <Bars total={s.hourly_total} errors={s.hourly_errors} />
-        </div>
-      ) : <p className="muted figures-none">{s ? "No calls in the last 24 hours." : "No numbers for this channel."}</p>}
-
-      {s?.last_error && <p className="lasterr"><strong>Last failure{s.last_error_at ? ` (${fmt(s.last_error_at)})` : ""}:</strong> {s.last_error}</p>}
-
-      {c.state === "paused" && (
-        <p className="consequence">Paused{c.updated_by ? ` by ${c.updated_by}` : ""} on {fmt(c.updated_at)}{c.state_reason ? `: “${c.state_reason}”` : ""}</p>
-      )}
-      {!c.pausable && c.lock_reason && <p className="hint">{c.lock_reason}</p>}
-
-      {pending && <Waiting req={pending} canApprove={canApprove} onDecide={(op, note) => onDecide(op, pending, note)} />}
-
-      {c.pausable && !pending && !open && (
-        <div className="actions left">
-          {c.state === "enabled"
-            ? <button type="button" className="ghost" disabled={!canControl || otherOpen} onClick={() => onOpen(true)}>Pause…</button>
-            : <button type="button" className="ghost" disabled={!canControl || otherOpen} onClick={() => onOpen(true)}>Ask to resume…</button>}
-          {!canControl && <p className="hint">You can see this page but not change channels.</p>}
-        </div>
-      )}
-      {c.pausable && !pending && open && (
-        <Reason grave={c.state === "enabled"} id={c.key}
-          consequence={c.state === "enabled"
-            ? `Stops this channel now. ${c.description} A second admin must approve starting it again.`
-            : "A second admin must approve before traffic flows again."}
-          label={c.state === "enabled" ? "Why are you pausing it?" : "Why is it safe to resume?"}
-          placeholder={c.state === "enabled" ? "e.g. the provider key may be exposed; stop calls until it is rotated" : "e.g. key rotated and checked in the sandbox"}
-          submit={c.state === "enabled" ? "Pause now" : "Ask for approval"}
-          onCancel={() => onOpen(false)} onSave={c.state === "enabled" ? onPause : onAskResume} />
-      )}
-    </li>
+    <div className="stack">
+      <p>{c.description}</p>
+      {!s ? <p className="muted">No numbers for this channel.</p> : s.total === 0 ? <p className="muted">No calls in the last 24 hours.</p>
+        : <Facts rows={[["Refused (4xx)", num(s.client_errors)], ["Held by a pause", num(s.blocked)], ["Typical answer", millis(s.p50_ms)], ["Slowest 5%", millis(s.p95_ms)]]} />}
+      {s?.last_error && <p className="err">Last failure{s.last_error_at ? ` (${fmt(s.last_error_at)})` : ""}: {s.last_error}</p>}
+      {!on && <p className="consequence">Paused{c.updated_by ? ` by ${c.updated_by}` : ""} on {fmt(c.updated_at)}{c.state_reason ? `: “${c.state_reason}”` : ""}</p>}
+      {!c.pausable ? <p className="hint">This channel cannot be paused. {c.lock_reason}</p>
+        : waitingId ? <WaitingNote id={waitingId}>Resuming is waiting for a second admin. Traffic stays stopped until then.</WaitingNote>
+        : !canControl ? <p className="hint">You can see this page but not change channels.</p>
+        : !open ? <div className="actions left"><button type="button" className={`ghost${on ? " destructive-ghost" : ""}`} onClick={() => setOpen(true)}>{on ? "Pause…" : "Ask to resume…"}</button></div>
+        : <Reason grave={on} id={c.key}
+            consequence={on ? "Stops this channel now. A second admin must approve starting it again." : "A second admin must approve before traffic flows again."}
+            label={on ? "Why are you pausing it?" : "Why is it safe to resume?"}
+            placeholder={on ? "e.g. the provider key may be exposed; stop calls until it is rotated" : "e.g. key rotated and checked in the sandbox"}
+            submit={on ? "Pause now" : "Ask for approval"} onCancel={() => setOpen(false)} onSave={on ? onPause : onAskResume} />}
+    </div>
   );
 }
 
@@ -220,38 +138,5 @@ function Reason({ id, grave, consequence, label, placeholder, submit, onCancel, 
         <button type="submit" className={grave ? "primary destructive" : "primary"} disabled={!ok || busy}>{busy ? "Saving…" : submit}</button>
       </div>
     </form>
-  );
-}
-
-function Waiting({ req, canApprove, onDecide }: {
-  req: ResumeRequest; canApprove: boolean; onDecide: (op: "approve" | "reject" | "withdraw", note?: string) => Promise<void>;
-}) {
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const act = async (op: "approve" | "reject" | "withdraw") => {
-    setBusy(true); setErr("");
-    try { await onDecide(op, note.trim() || undefined); setBusy(false); } catch (x) { setErr((x as Error).message); setBusy(false); }
-  };
-  const decider = canApprove && !req.mine;
-  return (
-    <div className="confirm" role="group" aria-label="Request to resume this channel">
-      <p className="consequence">{req.mine ? "You asked" : `${req.maker} asked`} to resume this channel. Traffic stays stopped until a different admin approves.</p>
-      <p className="reason">“{req.reason}”</p>
-      <p className="hint">Asked {fmt(req.created_at)} · expires {fmt(req.expires_at)}</p>
-      {decider && <>
-        <label htmlFor={`n-${req.id}`}>Note (required to reject)</label>
-        <textarea id={`n-${req.id}`} rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </>}
-      {!decider && !req.mine && <p className="hint">Only an admin with approval rights who didn't ask can decide.</p>}
-      {err && <p className="err" role="alert">{err}</p>}
-      <div className="actions">
-        {req.mine && <button type="button" className="ghost" disabled={busy} onClick={() => act("withdraw")}>Withdraw request</button>}
-        {decider && <>
-          <button type="button" className="ghost" disabled={busy || note.trim().length < MIN_REASON} onClick={() => act("reject")}>Reject</button>
-          <button type="button" className="primary" disabled={busy} onClick={() => act("approve")}>{busy ? "Saving…" : "Approve: resume traffic"}</button>
-        </>}
-      </div>
-    </div>
   );
 }

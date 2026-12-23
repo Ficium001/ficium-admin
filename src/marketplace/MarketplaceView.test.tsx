@@ -13,8 +13,8 @@ const M: Marketplace = {
   now: { open: 2, open_no_bid_24h: 1, oldest_no_bid_hours: 72 },
 };
 const state = (m: Partial<Marketplace> = {}): Loaded => ({ actor: "kj@ficium.net", marketplace: { ...M, ...m } });
-const render = (s: Loaded) => renderToStaticMarkup(<MarketplaceView state={s} days={30} busy={false} error="" onDays={() => undefined} />);
-const text = (s: Loaded) => render(s).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const render = (s: Loaded, tab = "overview") => renderToStaticMarkup(<MarketplaceView tab={tab} state={s} days={30} busy={false} error="" onDays={() => undefined} />);
+const text = (s: Loaded, tab = "overview") => render(s, tab).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("Marketplace page", () => {
   it("leads with requests still waiting for a first bid", () => {
@@ -31,14 +31,14 @@ describe("Marketplace page", () => {
     expect(t).toContain("The bank declined 1 of the 2 accepted (50%) after seeing who the borrower was.");
     expect(t).toMatch(/Time to first bid 6 h median; 9 in 10 within 9\.2 h/);
     expect(t).toMatch(/Amount accepted MUR 700k of MUR 5\.7m requested/);
-    expect(t).toMatch(/Personal loan 2 2 \(100%\) 2 MUR 700k/);
+    expect(text(state(), "products")).toMatch(/Personal loan 2 2 \(100%\) 2 MUR 700k/);
     expect(t).toMatch(/Accepted, then declined by the bank 1/);
   });
 
   it("says so plainly when nothing was posted", () => {
     const t = text(state({ funnel: { ...M.funnel, posted: 0 }, now: { open: 0, open_no_bid_24h: 0, oldest_no_bid_hours: null } }));
     expect(t).toContain("No requests were posted in the last 30 days.");
-    expect(t).not.toContain("By product");
+    expect(t).not.toContain("From request to deal");
   });
 
   it("marks the chosen period and gives every week bar its numbers in words", () => {
