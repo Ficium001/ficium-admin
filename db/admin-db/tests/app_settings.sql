@@ -58,9 +58,9 @@ SELECT (api.config_set('app.fia_free_messages', '5', 1, 'neutral setting, no app
 SELECT pg_temp.expect_error($$SELECT api.config_set('security.app_idle_lock_minutes', '30', 2, 'users complain about the lock')$$, 'needs a second admin');
 COMMIT;
 
--- 3b. Switching Fia off has no safe direction: it applies at once.
+-- 3b. Switching Fixie off has no safe direction: it applies at once.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1b', NULL, 't') IS NOT NULL;
-SELECT (api.config_set('app.fia_enabled', 'false', 1, 'switching Fia off for a while'))->>'value' = 'false';
+SELECT (api.config_set('app.fia_enabled', 'false', 1, 'switching Fixie off for a while'))->>'value' = 'false';
 ROLLBACK;
 
 -- 4. Four-eyes for loosening: KJ asks, KJ can't approve, OP can't approve, PJ approves.
