@@ -1,5 +1,5 @@
 /**
- * API traffic (both sites): every call that comes in to the product and every call that goes out,
+ * API traffic (both sites; on the portal's site also by bank, BankCalls.tsx): every call that comes in to the product and every call that goes out,
  * grouped by channel, with how each is doing over the last 24 hours and a way to stop one.
  *
  * Pausing is immediate (stopping traffic is the safe direction). Resuming is four-eyes: one admin
@@ -15,9 +15,15 @@ import { useLoad } from "../shared/useLoad";
 import List, { optionsFrom } from "../ui/List";
 import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
 import { load, pause, askResume, type Channel, type Loaded, type View } from "./api";
+import BankCalls from "./BankCalls";
 import { failures, failRate, health, millis, num, percent } from "./health";
 
 export default function ApiTrafficPage() {
+  // The banks do not wait for the channels.
+  return useTab("traffic") === "banks" ? <Page id="traffic" tab="banks"><BankCalls /></Page> : <Channels />;
+}
+
+function Channels() {
   const { data: state, setData, error, reload } = useLoad(load);
   if (!state) return <Pending id="traffic" error={error} retry={reload} />;
   // A change answers with the fresh channels and requests; the live numbers are kept from the last full load.
