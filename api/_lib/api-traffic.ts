@@ -7,6 +7,9 @@
  *                              generated_at, window_hours, telemetry_error }
  *        each channel: the admin DB's state (enabled | paused, version, reason, who) plus `stats`
  *        (last 24 h, read from the product) and `applied` (what the product is actually enforcing)
+ *   GET  ?module=traffic&view=banks  (portal site) -> { banks }: how each bank's own calls and webhooks are doing
+ *   GET  ?module=traffic&view=calls&(q | institution_id)[&failed=1][&until=&before=] (portal site)
+ *        -> { calls, next }: the call a bank quotes by its request id, or one bank's calls, newest first
  *   POST ?module=traffic (every answer is the fresh view, as GET without the live numbers)
  *     { op: "pause", key, version, reason }                  one admin, immediate
  *     { op: "resume_request", key, reason }                  asks; a different admin approves
@@ -52,6 +55,8 @@ export type Product = {
   read: (actor: string) => Promise<Snapshot>;
   /** Portal site only: apply the command now, inside the admin-DB transaction. The app site uses the outbox. */
   push: ((command: Command, actor: string) => Promise<void>) | null;
+  /** Portal site only: the banks' own use of the bank API, from portal-api's call log. */
+  ask?: (op: "traffic.banks" | "traffic.calls", args: Record<string, unknown>, actor: string) => Promise<unknown>;
 };
 
 export type Deps = {
@@ -90,6 +95,45 @@ export function cleanSnapshot(raw: any): Snapshot {
   };
 }
 
+const words = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : null);
+
+/** One bank's own systems: API calls in the last 24 hours, webhooks, and whether its calls are failing now. */
+export type BankTraffic = {
+  institution_id: string; name: string; calls: number; failed: number; keys: number; last_used_at: string | null;
+  failing_since: string | null; endpoints: number; not_answering: number; not_delivered: number;
+};
+/** One call as the bank's own administrators see it. No body is kept, so there is none. */
+export type BankCall = {
+  id: number; at: string; bank: string; title: string; method: string; path: string; status: number; duration_ms: number; request_id: string;
+  error: string | null; message: string | null; means: string | null; fix: string | null; key_label: string; key_prefix: string; client_ip: string | null;
+};
+export type CallPage = { calls: BankCall[]; next: { until: string; before: number } | null };
+
+export const cleanBanks = (raw: unknown): BankTraffic[] => (Array.isArray(raw) ? raw : []).filter((b: any) => isUuid(b?.institution_id)).map((b: any) => ({
+  institution_id: b.institution_id, name: words(b.name) ?? "", calls: count(b.calls), failed: count(b.failed), keys: count(b.keys), last_used_at: iso(b.last_used_at),
+  failing_since: iso(b.failing_since), endpoints: count(b.endpoints), not_answering: count(b.not_answering), not_delivered: count(b.not_delivered),
+}));
+
+export const cleanCalls = (raw: any): CallPage => ({
+  calls: (Array.isArray(raw?.calls) ? raw.calls : []).slice(0, 200).map((c: any): BankCall => ({
+    id: count(c.id), at: iso(c.at) ?? "", bank: words(c.bank) ?? "", title: words(c.title) ?? "", method: words(c.method, 10) ?? "", path: words(c.path) ?? "",
+    status: count(c.status), duration_ms: count(c.duration_ms), request_id: words(c.request_id, 64) ?? "", error: words(c.error, 60), message: words(c.message),
+    means: words(c.means), fix: words(c.fix), key_label: words(c.key_label) ?? "", key_prefix: words(c.key_prefix, 20) ?? "", client_ip: words(c.client_ip, 45),
+  })),
+  next: iso(raw?.next?.until) && Number.isSafeInteger(raw?.next?.before) ? { until: raw.next.until, before: raw.next.before } : null,
+});
+
+/** What the page asked for, or what is wrong with it. */
+function callsAsked(query: Req["query"]): Record<string, unknown> | string {
+  const one = (k: string) => { const v = query?.[k]; return ((Array.isArray(v) ? v[0] : v) ?? "").trim(); };
+  const q = one("q"), bank = one("institution_id"), until = one("until"), before = Number(one("before"));
+  if (!q && !bank) return "Give a request id or a bank";
+  if (q.length > 300) return "That is too long for a request id";
+  if (bank && !isUuid(bank)) return "Unknown bank";
+  if (until && (!iso(until) || !Number.isSafeInteger(before))) return "Unknown page";
+  return { ...(q && { q }), ...(bank && { institution_id: bank }), ...(one("failed") === "1" && { failed: true }), ...(until && { next: { until, before } }) };
+}
+
 /** App site: the borrower app's signed API (/api/internal?op=admin-app), same key as the admin sync. */
 export function appProduct(env: Env = process.env, f: typeof fetch = fetch): Product | null {
   const base = env.APP_ADMIN_SYNC_URL?.trim(), key = env.APP_ADMIN_SYNC_SIGNING_KEY?.trim();
@@ -116,6 +160,7 @@ export function portalProduct(call: PortalCall): Product {
     read: async (actor) => cleanSnapshot(await call("query", { op: "traffic.overview", args: {} }, actor)),
     // command_id makes a retried call a no-op in portal-api; the policy version does the same for a replay.
     push: async (command, actor) => { await call("commands", command, actor); },
+    ask: (op, args, actor) => call("query", { op, args }, actor),
   };
 }
 
@@ -172,6 +217,14 @@ export function makeHandler(deps: Deps) {
       if (req.method === "GET") {
         // Permission first (traffic.view, inside the admin DB); the product is asked only after.
         const v = await deps.withAdmin(staff, meta, view);
+        const wanted = req.query?.view;
+        if (wanted === "banks" || wanted === "calls") {
+          if (!deps.product?.ask) return res.status(404).json({ error: "Only the portal's site has banks" });
+          if (wanted === "banks") return res.status(200).json({ banks: cleanBanks(await deps.product.ask("traffic.banks", {}, actor)) });
+          const args = callsAsked(req.query);
+          if (typeof args === "string") return res.status(400).json({ error: args });
+          return res.status(200).json(cleanCalls(await deps.product.ask("traffic.calls", args, actor)));
+        }
         const { stats, telemetry_error } = await readStats(deps, actor);
         return res.status(200).json({ ...merge(v, stats), telemetry_error });
       }

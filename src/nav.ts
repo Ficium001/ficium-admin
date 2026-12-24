@@ -22,13 +22,13 @@ const ACCESS: Item[] = [
   { key: "credentials", label: "Keys and tokens", icon: "KeyRound", words: "secrets api key expiry rotation", about: "Every key and token in use, where it is kept and when it must be replaced. The keys themselves are never stored here.",
     tabs: t(["active", "In use"], ["retired", "Retired"]) },
 ];
-const monitoring = (audit: Tab[]): Group => ({ label: "Monitoring", items: [
+const monitoring = (audit: Tab[], traffic: Tab[] = []): Group => ({ label: "Monitoring", items: [
   { key: "services", label: "Services", icon: "Activity", words: "status uptime deploys health", about: "Whether every service this site depends on is answering right now.",
     tabs: t(["running", "Services"], ["deploys", "Latest deploys"]) },
   { key: "incidents", label: "Incidents", icon: "TriangleAlert", words: "outage breach commissioner", about: "What went wrong, who is on it and what changes so it doesn't happen again.",
     tabs: t(["open", "Open"], ["closed", "Closed"]) },
-  { key: "traffic", label: "API traffic", icon: "ArrowLeftRight", words: "channels pause resume calls errors", about: "Calls in the last 24 hours, by channel. Pausing one takes effect at once; starting it again needs a second admin.",
-    tabs: t(["in", "Coming in"], ["out", "Going out"], ["history", "History"]) },
+  { key: "traffic", label: "API traffic", icon: "ArrowLeftRight", words: "channels pause resume calls errors request id", about: "Calls in the last 24 hours, by channel. Pausing one takes effect at once; starting it again needs a second admin.",
+    tabs: [...t(["in", "Coming in"], ["out", "Going out"]), ...traffic, ...t(["history", "History"])] },
   { key: "audit", label: "Audit log", icon: "ScrollText", words: "events history trail", about: "Everything done here and who did it. Entries can't be edited or deleted.", tabs: audit },
 ] });
 
@@ -82,7 +82,7 @@ export const PORTAL_NAV: Group[] = [
     { key: "roles", label: "Bank roles", icon: "IdCard", words: "groups permissions", about: "The role templates bank users are given. They apply to every bank, so they change only through a reviewed release." },
   ] },
   { label: "Access", items: ACCESS },
-  monitoring(t(["portal", "Banks"], ["admin", "This site"], ["health", "Health"])),
+  monitoring(t(["portal", "Banks"], ["admin", "This site"], ["health", "Health"]), t(["banks", "By bank"])),
 ];
 
 export const navFor = (site: "app" | "portal"): Group[] => (site === "portal" ? PORTAL_NAV : APP_NAV);

@@ -276,3 +276,50 @@ describe("function file routing", () => {
     expect(audit).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("by bank (portal site)", () => {
+  const BANK = "33333333-3333-4333-8333-333333333333";
+  const call = { id: 7, at: "2026-12-24T06:00:00Z", bank: "ZZ Bank", title: "Place a bid", method: "POST", path: "/v1/bids", status: 403, duration_ms: 12, request_id: "r-7",
+    error: "missing_scope", message: "This API key does not have the scope bids:write.", means: "The key does not have this permission.", fix: "Create a key.", key_label: "LOS", key_prefix: "fic_live_ab12cd34", client_ip: "102.1.2.3", api_key_id: "not shown" };
+  const ask = (query: Record<string, string>) => ({ method: "GET", headers: { authorization: "Bearer tok" }, query: { module: "traffic", ...query } });
+  const product = (answer: unknown) => ({ read: vi.fn(async () => snap()), push: null, ask: vi.fn(async () => answer) });
+
+  it("lists the banks after the permission is checked", async () => {
+    const p = product([{ institution_id: BANK, name: "ZZ Bank", calls: 10, failed: 4, keys: 1, last_used_at: null, failing_since: "2026-12-24T06:00:00Z", endpoints: 1, not_answering: 0, not_delivered: 2, secret: "x" }, { institution_id: "nonsense" }]);
+    const { handler } = setup({ product: p });
+    const r = res(); await handler(ask({ view: "banks" }), r);
+    expect(r.code).toBe(200);
+    expect(r.body.banks).toEqual([{ institution_id: BANK, name: "ZZ Bank", calls: 10, failed: 4, keys: 1, last_used_at: null, failing_since: "2026-12-24T06:00:00Z", endpoints: 1, not_answering: 0, not_delivered: 2 }]);
+    expect(p.ask).toHaveBeenCalledWith("traffic.banks", {}, "tok");
+    expect(p.read).not.toHaveBeenCalled();
+
+    const denied = fakeAdmin({}, { match: "api.traffic_view", err: Object.assign(new Error("permission denied"), { code: "42501" }) });
+    const no = setup({ withAdmin: denied.withAdmin, product: p });
+    const r2 = res(); await no.handler(ask({ view: "calls", q: "r-7" }), r2);
+    expect(r2.code).toBe(403);
+    expect(p.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds the call a bank quotes, and pages through one bank's calls", async () => {
+    const p = product({ calls: [call], next: { until: "2026-12-24T06:00:00Z", before: 7 } });
+    const { handler } = setup({ product: p });
+    const r = res(); await handler(ask({ view: "calls", q: " r-7 " }), r);
+    expect(p.ask).toHaveBeenLastCalledWith("traffic.calls", { q: "r-7" }, "tok");
+    expect(r.body.calls[0]).toMatchObject({ bank: "ZZ Bank", error: "missing_scope", fix: "Create a key." });
+    expect(r.body.calls[0]).not.toHaveProperty("api_key_id");
+    await handler(ask({ view: "calls", institution_id: BANK, failed: "1", until: r.body.next.until, before: String(r.body.next.before) }), res());
+    expect(p.ask).toHaveBeenLastCalledWith("traffic.calls", { institution_id: BANK, failed: true, next: { until: "2026-12-24T06:00:00Z", before: 7 } }, "tok");
+  });
+
+  it("refuses what makes no sense, and the app site has no banks", async () => {
+    const p = product({});
+    const { handler } = setup({ product: p });
+    for (const q of [{}, { q: "x".repeat(301) }, { institution_id: "1" }, { q: "a", until: "yesterday" }] as Record<string, string>[]) {
+      const r = res(); await handler(ask({ view: "calls", ...q }), r); expect(r.code, JSON.stringify(q)).toBe(400);
+    }
+    expect(p.ask).not.toHaveBeenCalled();
+    const app = setup();
+    const r = res(); await app.handler(ask({ view: "banks" }), r);
+    expect(r.code).toBe(404);
+  });
+});

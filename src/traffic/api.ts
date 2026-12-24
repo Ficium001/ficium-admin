@@ -1,4 +1,5 @@
 import { apiFetch } from "../auth/client";
+import type { BankTraffic, CallPage } from "../../api/_lib/api-traffic";
 
 type State = "enabled" | "paused";
 export type Stats = {
@@ -22,8 +23,8 @@ export type View = { actor: string; can_control: boolean; can_approve: boolean; 
 export type Loaded = View & { generated_at: string | null; window_hours: number; telemetry_error: string | null };
 
 // Shares the /api/audit function file (12-function limit on the Vercel plan); see api/_lib/api-traffic.ts.
-async function call<T>(init?: RequestInit): Promise<T> {
-  const r = await apiFetch("/api/audit?module=traffic", { ...init, headers: { "Content-Type": "application/json" } });
+async function call<T>(init?: RequestInit, query: Record<string, string> = {}): Promise<T> {
+  const r = await apiFetch(`/api/audit?${new URLSearchParams({ module: "traffic", ...query })}`, { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
   return body as T;
@@ -31,6 +32,13 @@ async function call<T>(init?: RequestInit): Promise<T> {
 const post = (b: Record<string, unknown>) => call<View>({ method: "POST", body: JSON.stringify(b) });
 
 export const load = () => call<Loaded>();
+/** Portal site: how each bank's own systems are doing. */
+export const loadBanks = () => call<{ banks: BankTraffic[] }>({}, { view: "banks" }).then((b) => b.banks);
+/** Portal site: one call by the request id a bank quotes, or one bank's calls, newest first. */
+export const loadCalls = (by: { q: string } | { institution_id: string; failed: boolean }, next?: CallPage["next"]) => call<CallPage>({}, {
+  view: "calls", ...("q" in by ? { q: by.q } : { institution_id: by.institution_id, ...(by.failed && { failed: "1" }) }),
+  ...(next && { until: next.until, before: String(next.before) }),
+});
 /** One admin, immediate: stopping traffic is the safe direction. */
 export const pause = (c: Channel, reason: string) => post({ op: "pause", key: c.key, version: c.version, reason });
 /** Resuming is four-eyes: this only asks. */
