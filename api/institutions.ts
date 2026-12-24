@@ -15,6 +15,7 @@
  *   request   { op, institution_id, institution_name, reason, module_code?, status?, plan_tier?, valid_to?,
  *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
  *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
+ *               deployment_model "saas" | "on_prem" for institution.set_deployment;
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
  *   request   { op: "institution.set_anonymous_bids", allowed, reason }   every bank, no institution_id
  *             or { op: "institution.set_products", institution_id, institution_name, enable, disable, reason }
@@ -51,10 +52,13 @@ const live: Deps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
-  "institution.set_bid_disclosure", "institution.move_to_own_realm", "institution.set_products", "four_eyes.lock", "four_eyes.unlock"]);
+  "institution.set_bid_disclosure", "institution.set_deployment", "institution.move_to_own_realm", "institution.set_products",
+  "four_eyes.lock", "four_eyes.unlock"]);
 const PRODUCT = /^[a-z][a-z0-9_]{1,59}$/;
 const CONTROL = /^[a-z_]+\.[a-z_]+$/;
 const DISCLOSURES = new Set(["named", "anonymous"]);
+// Where client data is kept: with Ficium, or in the bank's own database (ficium-infra ADR 0010).
+const DEPLOYMENTS = new Set(["saas", "on_prem"]);
 // A bank's sign-in address part (ADR 0009); portal-api checks it again, with its reserved words.
 const SLUG = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -107,6 +111,12 @@ export function buildRequest(b: Record<string, unknown>) {
     const mode = str(b.bid_disclosure);
     need(DISCLOSURES.has(mode), "bid_disclosure must be named or anonymous");
     return { op, key: `${iid}:bid_disclosure`, label: `${name}: bids ${mode}`, args: { institution_id: iid, bid_disclosure: mode, reason }, reason };
+  }
+  if (op === "institution.set_deployment") {
+    const model = str(b.deployment_model);
+    need(DEPLOYMENTS.has(model), "deployment_model must be saas or on_prem");
+    return { op, key: `${iid}:deployment`, label: `${name}: ${model === "on_prem" ? "on-premise" : "hosted by Ficium"}`,
+      args: { institution_id: iid, deployment_model: model, reason }, reason };
   }
   if (op === "four_eyes.lock" || op === "four_eyes.unlock") {
     const category = str(b.category);

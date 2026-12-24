@@ -21,6 +21,7 @@ type Ent = { module_code: string; status: string; plan_tier: string | null; vali
 type Inst = {
   institution_id: string; name: string; approved: boolean; suspended_at: string | null;
   active_members: number | string; entitlements: Ent[]; bid_disclosure?: string;
+  deployment_model?: string; client_records?: number | string;
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 type Rule = ModelLike & {
@@ -67,7 +68,8 @@ const APP_STATUS: Record<string, string> = {
   submitted: "Submitted", in_review: "In review", info_requested: "Information requested",
   approved: "Approved, awaiting contract", rejected: "Rejected", provisioned: "Provisioned",
 };
-const MODEL: Record<string, string> = { saas: "SaaS", paas: "PaaS", on_prem: "On premises" };
+const MODEL: Record<string, string> = { saas: "SaaS", paas: "PaaS", on_prem: "On-premise: client data in the bank's own database" };
+const KEPT: Record<string, string> = { saas: "By Ficium", paas: "By Ficium, in a database of its own", on_prem: "In the bank's own database" };
 
 async function institution(portal: PortalCall, actor: string, iid: string): Promise<Inst> {
   const all = (await portal("query", { op: "institutions.list", args: {} }, actor)) as Inst[];
@@ -93,6 +95,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
     case "institution.set_bid_disclosure": {
       const i = await institution(portal, actor, String(args.institution_id));
       return { bid_disclosure: i.bid_disclosure ?? "named" };
+    }
+    case "institution.set_deployment": {
+      const i = await institution(portal, actor, String(args.institution_id));
+      return { deployment_model: i.deployment_model ?? "saas", client_records: Number(i.client_records ?? 0) };
     }
     case "institution.set_anonymous_bids": {
       const s = (await portal("query", { op: "marketplace.settings", args: {} }, actor)) as { anonymous_bids_allowed: boolean };
@@ -194,6 +200,14 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
       ];
     }
+    case "institution.set_deployment": {
+      const own = args.deployment_model === "on_prem";
+      return [
+        { field: "Client data", before: KEPT[String(s.deployment_model)] ?? String(s.deployment_model), after: KEPT[String(args.deployment_model)] ?? a("deployment_model") },
+        { field: "Client records so far", before: String(s.client_records), after: String(s.client_records) },
+        { field: "Next", before: null, after: own ? "The bank connects its database (Setup, On-premise). It can't bid before that" : "Nothing: the bank can bid" },
+      ];
+    }
     case "institution.set_anonymous_bids": {
       const label = (on: unknown) => (on ? "On" : "Off");
       const sees = (on: unknown) => (on ? "\"Anonymous institution\" for the banks set to bid anonymously" : "Every bank's name");
@@ -292,6 +306,12 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   }
   if (op === "institution.move_to_own_realm" && before.keycloak_realm) {
     throw new ChangeError("This bank already has its own sign-in");
+  }
+  if (op === "institution.set_deployment") {
+    if (before.deployment_model === args.deployment_model) throw new ChangeError("This bank already runs that way");
+    if (Number(before.client_records) > 0) {
+      throw new ChangeError(`This bank already has ${before.client_records} client records. They would have to be moved first`);
+    }
   }
   if (op === "institution.set_anonymous_bids" && before.anonymous_bids_allowed === args.allowed) {
     throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
