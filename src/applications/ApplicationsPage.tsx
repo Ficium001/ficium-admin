@@ -200,8 +200,9 @@ export function Provision({ a, onCancel, onDone }: { a: Application; onCancel: (
       <select id="p-model" value={model} onChange={(e) => setModel(e.target.value)}>
         <option value="saas">Standard: shared, hosted by Ficium</option>
         <option value="paas">Dedicated: own database, run by Ficium</option>
-        <option value="on_prem">Sovereign: the institution's own infrastructure</option>
+        <option value="on_prem">On-premise: client data in the bank's own database</option>
       </select>
+      {model === "on_prem" && <p className="hint">Same portal. The bank connects its own Oracle, PostgreSQL, SQL Server or MySQL database before its first bid; Ficium never stores its clients.</p>}
       <label htmlFor="p-reason">Why?</label>
       <textarea id="p-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
       <p className="hint">A second admin must approve this before anything is created.</p>

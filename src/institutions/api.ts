@@ -11,13 +11,19 @@ export type Institution = {
   products_on?: number;
   entitlements: Entitlement[];
   bid_disclosure?: "named" | "anonymous";
+  /** on_prem: its client data is in its own database, which its connector reaches (portal-api core/onprem). */
+  deployment_model?: "saas" | "paas" | "on_prem";
+  client_records?: number;
+  /** Only for on_prem. Without a name: nothing is connected yet. */
+  connector?: { name: string | null; version: string | null; database: string | null; last_seen_at: string | null;
+    online: boolean; waiting: number; refused: number; problem: string | null } | null;
   /** Its own sign-in (ADR 0009); null while it still uses Ficium's shared sign-in. */
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
-    | "institution.set_bid_disclosure" | "institution.set_anonymous_bids"
+    | "institution.set_bid_disclosure" | "institution.set_anonymous_bids" | "institution.set_deployment"
     | "institution.move_to_own_realm"
     | "institution.set_products"
     | "four_eyes.lock" | "four_eyes.unlock"

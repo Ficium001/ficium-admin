@@ -8,6 +8,7 @@ import List, { optionsFrom } from "../ui/List";
 import Page, { Facts, Pending, Tabs, WaitingNote, useTab } from "../ui/Page";
 import { useParts } from "../ui/route";
 import { day, describe } from "./describe";
+import ClientData, { trouble } from "./ClientData";
 import Products from "./Products";
 
 const words = (s: string) => { const t = s.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -37,7 +38,7 @@ export default function InstitutionsPage() {
         ]}
         columns={[
           { key: "name", label: "Bank", sort: (i) => i.name, cell: (i) => <><strong>{i.name}</strong><span className="sub">{words(i.institution_type)}, {i.country}</span></> },
-          { key: "stage", label: "Stage", sort: (i) => i.onboarding_stage, cell: (i) => <span className="pills"><span className={`pill ${stage(i)}`}>{words(i.onboarding_stage)}</span>{waits(i.institution_id) && <span className="pill warn">Change waiting</span>}</span> },
+          { key: "stage", label: "Stage", sort: (i) => i.onboarding_stage, cell: (i) => <span className="pills"><span className={`pill ${stage(i)}`}>{words(i.onboarding_stage)}</span>{trouble(i) && <span className={`pill ${i.connector?.name ? "danger" : "warn"}`}>{trouble(i)}</span>}{waits(i.institution_id) && <span className="pill warn">Change waiting</span>}</span> },
           { key: "users", label: "Users", num: true, sort: (i) => i.active_members, cell: (i) => i.active_members },
           { key: "products", label: "Products", num: true, sort: (i) => i.products_on, cell: (i) => i.products_on ?? "—" },
           { key: "modules", label: "Modules", num: true, sort: activeModules, cell: activeModules },
@@ -73,7 +74,7 @@ function Bank({ inst, view, tab, onDone }: { inst: Institution; view: View; tab:
   );
 }
 
-type Form = "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm";
+type Form = "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm" | "deployment";
 
 function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
   const [form, setForm] = useState<Form | null>(null);
@@ -86,6 +87,7 @@ function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog:
         ["Legal name", inst.legal_name], ["Contact", inst.primary_contact_email ? <>{inst.primary_contact_name}<span className="sub">{inst.primary_contact_email}</span></> : null],
         ["Users", `${inst.active_members} active`], ["Joined", day(inst.created_at)], ["Approved", inst.approved_at ? day(inst.approved_at) : "Not yet"],
         ["Sign-in", inst.keycloak_realm ? <>Its own rules<span className="sub">{bankHost(String(inst.portal_slug))}</span></> : "Ficium's shared sign-in"],
+        ["Client data", <ClientData key="data" inst={inst} />],
         ["Bids", anonymous ? <>Anonymously<span className="sub">Borrowers see “Anonymous institution” until they accept; the bank sees anonymous borrowers.</span></>
           : <>With its name<span className="sub">A borrower who agreed is named to the bank once it bids.</span></>],
       ]} />
@@ -94,6 +96,7 @@ function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog:
             {!inst.approved && <button className="primary" onClick={() => setForm("approve")}>Ask to approve</button>}
             <button className="ghost" onClick={() => setForm("disclosure")}>{anonymous ? "Ask to bid with its name" : "Ask to bid anonymously"}</button>
             {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
+            {inst.client_records === 0 && <button className="ghost" onClick={() => setForm("deployment")}>{inst.deployment_model === "on_prem" ? "Keep its client data with Ficium" : "Make it on-premise"}</button>}
             {admins < 2 && <button className="ghost" onClick={() => setForm("admin")}>{admins === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
             {inst.onboarding_stage !== "suspended" && <button className="ghost destructive-ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
           </div></section>}
@@ -172,8 +175,9 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
   const [err, setErr] = useState("");
   const op = kind === "approve" ? "institution.approve" : kind === "suspend" ? "institution.suspend"
     : kind === "admin" ? "institution.invite_admin" : kind === "disclosure" ? "institution.set_bid_disclosure"
-    : kind === "realm" ? "institution.move_to_own_realm" : "entitlement.set";
+    : kind === "realm" ? "institution.move_to_own_realm" : kind === "deployment" ? "institution.set_deployment" : "entitlement.set";
   const nextMode = inst.bid_disclosure === "anonymous" ? "named" : "anonymous";
+  const nextModel = inst.deployment_model === "on_prem" ? "saas" : "on_prem";
   return (
     <form className={`confirm ${kind === "suspend" ? "grave" : ""}`} onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr("");
@@ -182,6 +186,7 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
           ...(kind === "module" && { module_code: code, status, plan_tier: tier, valid_to: until ? `${until}T23:59:59Z` : undefined }),
           ...(kind === "admin" && { email: email.trim(), full_name: fullName.trim() }),
           ...(kind === "disclosure" && { bid_disclosure: nextMode }),
+          ...(kind === "deployment" && { deployment_model: nextModel }),
           ...(kind === "realm" && { portal_slug: slug }) });
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
@@ -190,6 +195,9 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
       {kind === "disclosure" && <p className="consequence">{nextMode === "anonymous"
         ? `Once approved, ${inst.name}'s new bids show borrowers "Anonymous institution" (no name or logo) until the borrower accepts, and ${inst.name} sees only anonymous borrowers.`
         : `Once approved, ${inst.name}'s new bids show its name, and borrowers who agreed are named to ${inst.name} once it bids.`} Bids already placed keep their mode.</p>}
+      {kind === "deployment" && <p className="consequence">{nextModel === "on_prem"
+        ? `Once approved, the details and documents of ${inst.name}'s clients are kept in its own database, never at Ficium. Its administrators connect that database in their portal; ${inst.name} can't bid before that. This can only be changed back while it has no clients.`
+        : `Once approved, Ficium keeps the details and documents of ${inst.name}'s clients. This can only be changed back while it has no clients.`}</p>}
       {kind === "admin" && <>
         <p className="consequence">Once approved, this person becomes an administrator of {inst.name} and is emailed a link to set a password; administrators then invite their own team.</p>
         <label htmlFor="a-email">Their work email</label>
