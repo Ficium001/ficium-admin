@@ -14,7 +14,7 @@ ficium-auth keeps working alongside until the switch.
 
 ## Settings
 
-**Doppler `ficium-admin/uat` → GitHub environment `uat`** (deploy job):
+**Doppler `ficium-admin/uat` → GitHub environment `uat`** (Actions → *Worker secrets (UAT)* → Run workflow, after any change):
 
 | Name | Value |
 | --- | --- |

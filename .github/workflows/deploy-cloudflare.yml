@@ -1,8 +1,8 @@
-name: Deploy to Cloudflare (UAT)
+name: Worker secrets (UAT)
 
-# Builds once and deploys the static site to its UAT Worker on every push to
-# main (ficium-infra ADR 0007). Per-site values (site name) are
-# written into config.js at deploy time. CLOUDFLARE_WORKERS_TOKEN (repo secret,
+# By hand, after changing a sign-in secret in Doppler: sets both sites' Worker secrets, then deploys the two
+# sites from this branch. Every merge is delivered by deliver.yml, which leaves these secrets as they are and
+# stops if a site has none (`secrets.required`, wrangler.jsonc). CLOUDFLARE_WORKERS_TOKEN (repo secret,
 # Doppler ficium-deploy/uat) can publish Workers and nothing else.
 #
 # Staff sign in through Keycloak only (ADR 0008; ficium-auth retired 11 Dec 2026).
@@ -10,11 +10,8 @@ name: Deploy to Cloudflare (UAT)
 #   ADMIN_APP_KC_CLIENT_SECRET, ADMIN_APP_SESSION_KEY        (ficium-admin-app)
 #   ADMIN_PORTAL_KC_CLIENT_SECRET, ADMIN_PORTAL_SESSION_KEY  (ficium-admin-portal)
 # All four are required: without them nobody could sign in, so the deploy stops.
-# Production gets its own job (release tag + approval) when production exists.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

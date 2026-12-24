@@ -230,8 +230,10 @@ rotation period, whichever is first. Served as `/api/audit?module=credentials` (
 
 Services also shows, per project, whether the newest commit on `main` reached this environment:
 
-- **Websites** (Cloudflare Workers) deploy from GitHub Actions: the check run `deploy-<env>`.
-- **APIs** (Railway) post a commit status `<Railway project> - <service>`. Only this environment's own
+- **The delivery pipeline** (`ficium-infra` `docs/PIPELINE.md`; this repository so far) brings databases, APIs and
+  sites together: the check runs `deploy-<env> / <step>`. Live means the last one, `On <ENV>`, passed.
+- **Other websites** (Cloudflare Workers) deploy from GitHub Actions: the check run `deploy-<env>`.
+- **Other APIs** (Railway) post a commit status `<Railway project> - <service>`. Only this environment's own
   project counts (`RAILWAY_PROJECT_NAME`, set by Railway), so a UAT deploy is never read as production's.
 
 `<env>` is `DEPLOY_ENV`, else Doppler's `DOPPLER_ENVIRONMENT`, else `uat`. A failed deploy is "Failed" with a
@@ -261,7 +263,7 @@ applied, is raised in three places:
 - **Audit** page health banner: "Needs attention", with the same line.
 - The hourly dispatcher (app site) logs it as `ALERT ops health`.
 
-After merging a PR that adds a migration, run `db/admin-db/migrate.sh <db>`; these clear on the next load.
+On UAT the pipeline applies a new migration before the code that needs it, so these stay clear.
 A database ahead of the deployment (migration applied before the code deployed) is not reported.
 
 ### App releases
@@ -352,7 +354,9 @@ removed on 2026-11-24: no service holds credentials to another service's databas
 
 Both sites run on **Cloudflare Workers** (static frontend, `wrangler.jsonc`) with their APIs on
 **Railway** (`admin-app-api`, `admin-portal-api`, Singapore, private network only), reached through
-the Cloudflare Tunnel; `/api/*` stays same-origin. Merging to `main` deploys both. Every variable comes
+the Cloudflare Tunnel; `/api/*` stays same-origin. Merging to `main` puts the commit on UAT once its checks pass:
+admin databases, then the APIs, then the sites (`.github/workflows/deliver.yml`, `deploy/pipeline.json`; how it works
+and how to go back: `ficium-infra` `docs/PIPELINE.md`). Every variable comes
 from Doppler `ficium-admin` (`uat_app`, `uat_portal`; production gets `prd_app`, `prd_portal`), never set
 in Railway or Cloudflare directly. Hosts, Access and the Tunnel are in `ficium-infra` (Terraform).
 Details: [docs/CLOUDFLARE_RAILWAY.md](docs/CLOUDFLARE_RAILWAY.md).

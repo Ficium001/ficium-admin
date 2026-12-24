@@ -1,0 +1,28 @@
+{
+  "component": "ficium-admin",
+  "checks": ["build", "secrets"],
+  "build": ["npm ci", "npm run build"],
+  "server": "Dockerfile.api",
+  "services": ["admin-app-api", "admin-portal-api"],
+  "files": ["dist", "worker", "wrangler.jsonc", "scripts/write-runtime-config.mjs", "db/admin-db"],
+  "databases": [
+    {
+      "name": "app_admin and portal_admin",
+      "key": "ADMIN_DB_OPERATOR_URL",
+      "env": "OPERATOR_URL",
+      "run": ["db/admin-db/migrate.sh app_admin", "db/admin-db/migrate.sh portal_admin"]
+    }
+  ],
+  "sites": [
+    {
+      "name": "app admin",
+      "prepare": "ADMIN_SITE=app node scripts/write-runtime-config.mjs dist",
+      "worker": { "uat": "app-uat", "production": "app-prd" }
+    },
+    {
+      "name": "portal admin",
+      "prepare": "ADMIN_SITE=portal node scripts/write-runtime-config.mjs dist",
+      "worker": { "uat": "portal-uat", "production": "portal-prd" }
+    }
+  ]
+}

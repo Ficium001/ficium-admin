@@ -3,6 +3,9 @@
 ficium-infra ADR 0007. Vercel was retired on 12 Dec 2026; nothing here
 changes it.
 
+A merge to `main` delivers all of this to UAT through `ficium-infra`'s pipeline (`docs/PIPELINE.md` there);
+`deploy/pipeline.json` says what this repository builds and in what order it goes live.
+
 ## Frontends (Cloudflare Workers, static assets)
 
 One build, four Workers: `{app, portal} x {uat, prd}` (`wrangler.jsonc`).
@@ -23,8 +26,8 @@ behind Cloudflare Access as well as ficium-auth MFA.
 ## Admin API (Railway)
 
 `server/` runs the `api/*.ts` handlers unchanged (same adapter as the
-borrower API). One image (`Dockerfile.api`, `railway.json`), two services per
-environment:
+borrower API). One image (`Dockerfile.api`; its settings on Railway are in
+`ficium-infra` `pipeline/railway/railway.ts`), two services per environment:
 
 | Service | ADMIN_SITE | Doppler | Admin DB |
 |---|---|---|---|

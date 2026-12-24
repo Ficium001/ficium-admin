@@ -16,8 +16,7 @@ const ENV = {
   GITHUB_STATUS_TOKEN: "status-token",
 };
 const STATUS_URL = (repo: string) => `https://api.github.com/repos/Ficium001/${repo}/commits/main/status`;
-const CHECK_URL = (repo: string, env = "uat") =>
-  `https://api.github.com/repos/Ficium001/${repo}/commits/main/check-runs?check_name=deploy-${env}&filter=latest&per_page=5`;
+const CHECK_URL = (repo: string) => `https://api.github.com/repos/Ficium001/${repo}/commits/main/check-runs?filter=latest&per_page=100`;
 const status = (context: string, state = "success", extra: object = {}) =>
   ({ context, state, description: "Deployment has completed", target_url: "https://railway.com/project/p/service/s", updated_at: "2026-11-19T10:00:00Z", ...extra });
 const statuses = (...list: object[]) => () => json(200, { sha: "4ee1264abcdef", statuses: list });
@@ -45,8 +44,7 @@ const HEALTHY = {
   [CHECK_URL("ficium")]: checked(run()),
   [STATUS_URL("ficium")]: statuses(status("ficium-uat - ficium-api")),
   [CHECK_URL("ficium-portal")]: checked(run()),
-  [CHECK_URL("ficium-admin")]: checked(run()),
-  [STATUS_URL("ficium-admin")]: statuses(status("ficium-uat - admin-portal-api"), status("ficium-uat - admin-app-api")),
+  [CHECK_URL("ficium-admin")]: checked(run({ name: "deploy-uat / On UAT" })),
   [STATUS_URL("ficium-portal-api")]: statuses(status("ficium-uat - ficium-portal-api")),
   [STATUS_URL("ficium-identity")]: statuses(status("ficium-uat - ficium-identity")),
 };
@@ -104,7 +102,7 @@ describe("probes", () => {
       const r = await runProbe(k, c);
       expect([r.key, r.status]).toEqual([k, "up"]);
     }
-    // Both admin sites read ficium-admin (one context each), so each URL appears at least once.
+    // Both admin sites read ficium-admin, so each URL appears at least once.
     expect([...new Set(urls)].sort()).toEqual(Object.keys(HEALTHY).sort());
   });
 
@@ -117,7 +115,7 @@ describe("probes", () => {
     const r = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({ fetchImpl: f }).c);
     expect(seen).toEqual([{ url: CHECK_URL("ficium"), auth: "Bearer status-token" }]);
     expect([r.status, r.detail, r.link]).toEqual(["up", expect.stringMatching(/Commit 4ee1264 is live/), "https://github.com/Ficium001/x/actions/runs/1/job/2"]);
-    const prd = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({ env: { ...ENV, DOPPLER_ENVIRONMENT: "prd" } }, { [CHECK_URL("ficium", "prd")]: checked(run({ name: "deploy-prd" })) }).c);
+    const prd = await deployProbe(DEPLOYS.deploy_borrower_app!, ctx({ env: { ...ENV, DOPPLER_ENVIRONMENT: "prd" } }, { [CHECK_URL("ficium")]: checked(run({ conclusion: "failure" }), run({ name: "deploy-prd" })) }).c);
     expect(prd.status).toBe("up");
   });
 
@@ -133,10 +131,23 @@ describe("probes", () => {
     const both = { [STATUS_URL("ficium")]: statuses(status("ficium-prd - ficium-api", "failure"), status("ficium-uat - ficium-api")) };
     expect((await deployProbe(DEPLOYS.deploy_borrower_api!, ctx({}, both).c)).status).toBe("up");
     expect((await deployProbe(DEPLOYS.deploy_borrower_api!, ctx({ env: { ...ENV, RAILWAY_PROJECT_NAME: "ficium-prd" } }, both).c)).status).toBe("down");
-    const twoApis = { [STATUS_URL("ficium-admin")]: statuses(status("ficium-uat - admin-portal-api", "failure"), status("ficium-uat - admin-app-api")) };
-    expect((await deployProbe(DEPLOYS.deploy_app_admin_api!, ctx({}, twoApis).c)).status).toBe("up");
-    const portal = await deployProbe(DEPLOYS.deploy_portal_admin_api!, ctx({}, twoApis).c);
-    expect([portal.status, portal.detail]).toEqual(["down", expect.stringMatching(/Railway build log/)]);
+    const failed = await deployProbe(DEPLOYS.deploy_auth!, ctx({}, { [STATUS_URL("ficium-identity")]: statuses(status("ficium-uat - ficium-identity", "failure")) }).c);
+    expect([failed.status, failed.detail]).toEqual(["down", expect.stringMatching(/Railway build log/)]);
+  });
+
+  it("deploys: on the pipeline a commit is live only once its last step has passed", async () => {
+    const step = (name: string, over: object = {}) => run({ name: `deploy-uat / ${name}`, ...over });
+    const now = Date.parse("2026-11-19T10:05:00Z");
+    const see = async (...runs: object[]) =>
+      deployProbe(DEPLOYS.deploy_app_admin_api!, ctx({}, { [CHECK_URL("ficium-admin")]: checked(run({ name: "build" }), ...runs) }).c, now);
+    expect((await see()).status).toBe("unknown");
+    expect((await see(step("Checks passed"))).detail).toMatch(/Deploying commit 4ee1264 now/);   // between two steps
+    expect((await see(step("Build and sign", { status: "in_progress", conclusion: null }), step("Checks passed"))).detail).toMatch(/Deploying commit/);
+    expect((await see(step("On UAT"), step("Build and sign"), step("Checks passed"))).detail).toMatch(/is live/);
+    const notBuilt = await see(step("On UAT", { conclusion: "skipped" }), step("Build and sign", { conclusion: "failure" }), step("Checks passed"));
+    expect([notBuilt.status, notBuilt.detail]).toEqual(["down", expect.stringMatching(/failed .*last successful deploy keeps serving/)]);
+    const notPassed = await see(step("On UAT", { conclusion: "failure" }), step("Build and sign"), step("Checks passed"));
+    expect([notPassed.status, notPassed.detail]).toEqual(["down", expect.stringMatching(/was built but did not pass on UAT/)]);
   });
 
   it("deploys: a stuck build needs attention, a running one does not", async () => {
