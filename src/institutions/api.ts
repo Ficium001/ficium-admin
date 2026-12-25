@@ -11,13 +11,15 @@ export type Institution = {
   products_on?: number;
   entitlements: Entitlement[];
   bid_disclosure?: "named" | "anonymous";
+  /** Working days it has to say yes or no to a client who accepted; missing while portal-api does not have it. */
+  answer_days?: number;
   /** Its own sign-in (ADR 0009); null while it still uses Ficium's shared sign-in. */
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
 export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
-    | "institution.set_bid_disclosure" | "institution.set_anonymous_bids"
+    | "institution.set_bid_disclosure" | "institution.set_answer_days" | "institution.set_anonymous_bids"
     | "institution.move_to_own_realm"
     | "institution.set_products"
     | "four_eyes.lock" | "four_eyes.unlock"

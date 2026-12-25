@@ -20,7 +20,7 @@ export type Snapshot = Record<string, unknown>;
 type Ent = { module_code: string; status: string; plan_tier: string | null; valid_to: string | null };
 type Inst = {
   institution_id: string; name: string; approved: boolean; suspended_at: string | null;
-  active_members: number | string; entitlements: Ent[]; bid_disclosure?: string;
+  active_members: number | string; entitlements: Ent[]; bid_disclosure?: string; answer_days?: number;
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
 type Rule = ModelLike & {
@@ -93,6 +93,10 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
     case "institution.set_bid_disclosure": {
       const i = await institution(portal, actor, String(args.institution_id));
       return { bid_disclosure: i.bid_disclosure ?? "named" };
+    }
+    case "institution.set_answer_days": {
+      const i = await institution(portal, actor, String(args.institution_id));
+      return { answer_days: i.answer_days ?? null };
     }
     case "institution.set_anonymous_bids": {
       const s = (await portal("query", { op: "marketplace.settings", args: {} }, actor)) as { anonymous_bids_allowed: boolean };
@@ -194,6 +198,11 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Applies to", before: null, after: "Bids placed after approval (existing bids keep their mode)" },
       ];
     }
+    case "institution.set_answer_days":
+      return [
+        { field: "Working days to answer a client who accepted", before: s.answer_days == null ? null : String(s.answer_days), after: String(args.answer_days) },
+        { field: "Applies to", before: null, after: "Offers accepted after approval (dates clients already have stay the same)" },
+      ];
     case "institution.set_anonymous_bids": {
       const label = (on: unknown) => (on ? "On" : "Off");
       const sees = (on: unknown) => (on ? "\"Anonymous institution\" for the banks set to bid anonymously" : "Every bank's name");

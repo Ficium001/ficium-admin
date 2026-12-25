@@ -73,7 +73,7 @@ function Bank({ inst, view, tab, onDone }: { inst: Institution; view: View; tab:
   );
 }
 
-type Form = "approve" | "suspend" | "module" | "admin" | "disclosure" | "realm";
+type Form = "approve" | "suspend" | "module" | "admin" | "disclosure" | "days" | "realm";
 
 function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
   const [form, setForm] = useState<Form | null>(null);
@@ -88,11 +88,13 @@ function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog:
         ["Sign-in", inst.keycloak_realm ? <>Its own rules<span className="sub">{bankHost(String(inst.portal_slug))}</span></> : "Ficium's shared sign-in"],
         ["Bids", anonymous ? <>Anonymously<span className="sub">Borrowers see “Anonymous institution” until they accept; the bank sees anonymous borrowers.</span></>
           : <>With its name<span className="sub">A borrower who agreed is named to the bank once it bids.</span></>],
+        ["Answers a client in", inst.answer_days ? <>{inst.answer_days} working days<span className="sub">After a client accepts. The client sees the date.</span></> : null],
       ]} />
       {form ? <Ask kind={form} inst={inst} catalog={catalog} onCancel={() => setForm(null)} onDone={() => { setForm(null); onDone(); }} />
         : !busy && <section className="section"><h2>Ask for a change</h2><div className="actions left">
             {!inst.approved && <button className="primary" onClick={() => setForm("approve")}>Ask to approve</button>}
             <button className="ghost" onClick={() => setForm("disclosure")}>{anonymous ? "Ask to bid with its name" : "Ask to bid anonymously"}</button>
+            {inst.answer_days !== undefined && <button className="ghost" onClick={() => setForm("days")}>Change its days to answer</button>}
             {!inst.keycloak_realm && <button className="ghost" onClick={() => setForm("realm")}>Move to its own sign-in</button>}
             {admins < 2 && <button className="ghost" onClick={() => setForm("admin")}>{admins === 0 ? "Invite a first admin" : "Invite a second admin"}</button>}
             {inst.onboarding_stage !== "suspended" && <button className="ghost destructive-ghost" onClick={() => setForm("suspend")}>Ask to suspend</button>}
@@ -168,10 +170,12 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
   const [until, setUntil] = useState("");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
+  const [days, setDays] = useState(String(inst.answer_days ?? ""));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const op = kind === "approve" ? "institution.approve" : kind === "suspend" ? "institution.suspend"
     : kind === "admin" ? "institution.invite_admin" : kind === "disclosure" ? "institution.set_bid_disclosure"
+    : kind === "days" ? "institution.set_answer_days"
     : kind === "realm" ? "institution.move_to_own_realm" : "entitlement.set";
   const nextMode = inst.bid_disclosure === "anonymous" ? "named" : "anonymous";
   return (
@@ -182,6 +186,7 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
           ...(kind === "module" && { module_code: code, status, plan_tier: tier, valid_to: until ? `${until}T23:59:59Z` : undefined }),
           ...(kind === "admin" && { email: email.trim(), full_name: fullName.trim() }),
           ...(kind === "disclosure" && { bid_disclosure: nextMode }),
+          ...(kind === "days" && { answer_days: Number(days) }),
           ...(kind === "realm" && { portal_slug: slug }) });
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
@@ -190,6 +195,11 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
       {kind === "disclosure" && <p className="consequence">{nextMode === "anonymous"
         ? `Once approved, ${inst.name}'s new bids show borrowers "Anonymous institution" (no name or logo) until the borrower accepts, and ${inst.name} sees only anonymous borrowers.`
         : `Once approved, ${inst.name}'s new bids show its name, and borrowers who agreed are named to ${inst.name} once it bids.`} Bids already placed keep their mode.</p>}
+      {kind === "days" && <>
+        <p className="consequence">Once approved, {inst.name} has this long to say yes or no each time a client accepts its offer. After that the client is told, and can take another offer. Dates clients already have stay the same.</p>
+        <label htmlFor="d-days">Working days (1 to 30)</label>
+        <input id="d-days" type="number" min={1} max={30} step={1} required value={days} onChange={(e) => setDays(e.target.value)} />
+      </>}
       {kind === "admin" && <>
         <p className="consequence">Once approved, this person becomes an administrator of {inst.name} and is emailed a link to set a password; administrators then invite their own team.</p>
         <label htmlFor="a-email">Their work email</label>
