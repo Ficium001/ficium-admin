@@ -91,6 +91,8 @@ function Edit({ setting: s, onCancel, onSaved }: { setting: Setting; onCancel: (
           </select>
         ) : s.type === "string_list" ? (
           <textarea rows={8} value={raw} onChange={(e) => setRaw(e.target.value)} aria-describedby={`${s.key}-hint`} />
+        ) : s.type === "string" ? (
+          <textarea rows={3} maxLength={500} value={raw} onChange={(e) => setRaw(e.target.value)} aria-describedby={`${s.key}-hint`} />
         ) : (
           <input inputMode="numeric" value={raw} onChange={(e) => setRaw(e.target.value)} aria-describedby={`${s.key}-hint`} />
         )}
@@ -99,7 +101,7 @@ function Edit({ setting: s, onCancel, onSaved }: { setting: Setting; onCancel: (
         {s.type === "string_list" ? "One per line." : s.type === "integer" ? `${s.min}–${s.max}${s.unit ? ` ${s.unit}` : ""}.` : ""}
       </p>
       {outOfRange && <p className="fatal" role="alert">Must be between {s.min} and {s.max}.</p>}
-      {needsApproval && <p className="consequence">This makes the app less safe, so a second admin must approve it before it applies.</p>}
+      {needsApproval && <p className="consequence">{s.group === "Alerts" ? "Clients would no longer be emailed about this" : "This makes the app less safe"}, so a second admin must approve it before it applies.</p>}
       <label>Reason<textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       {error && <p className="fatal" role="alert">{error}</p>}
       <div className="actions">
