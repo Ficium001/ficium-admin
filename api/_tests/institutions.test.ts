@@ -117,6 +117,15 @@ describe("/api/institutions (portal admin site)", () => {
     expect(s.args).toEqual({ institution_id: INST, reason: base.reason });
   });
 
+  it("set_answer_days takes 1 to 30 whole working days, one change at a time", () => {
+    for (const answer_days of [undefined, 0, 31, 2.5, "5"]) {
+      expect(() => buildRequest({ ...base, op: "institution.set_answer_days", answer_days })).toThrow("1 to 30");
+    }
+    const r = buildRequest({ ...base, op: "institution.set_answer_days", answer_days: 7 });
+    expect(r.key).toBe(`${INST}:answer_days`);
+    expect(r.args).toEqual({ institution_id: INST, answer_days: 7, reason: base.reason });
+  });
+
   it("set_bid_disclosure takes named or anonymous only, keyed so it can't race itself", () => {
     expect(() => buildRequest({ ...base, op: "institution.set_bid_disclosure", bid_disclosure: "secret" })).toThrow("bid_disclosure");
     expect(() => buildRequest({ ...base, op: "institution.set_bid_disclosure" })).toThrow("bid_disclosure");

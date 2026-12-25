@@ -9,6 +9,7 @@ export const describe = (r: ChangeRequest) =>
   : r.op === "institution.approve" ? `Approve ${r.target_label}`
   : r.op === "institution.suspend" ? `Suspend ${r.target_label}`
   : r.op === "institution.set_bid_disclosure" ? `${r.target_label.split(":")[0]} bids ${r.args.bid_disclosure === "anonymous" ? "anonymously" : "with its name"}`
+  : r.op === "institution.set_answer_days" ? `${r.target_label.split(":")[0]} gets ${String(r.args.answer_days)} working days to answer a client`
   : r.op === "institution.set_anonymous_bids" ? `Switch anonymous bids ${r.args.allowed ? "on" : "off"} for every bank`
   : r.op === "institution.move_to_own_realm" ? `Own sign-in for ${r.target_label}`
   : r.op === "institution.set_products" ? `Products for ${r.target_label}`

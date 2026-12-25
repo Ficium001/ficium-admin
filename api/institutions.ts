@@ -15,6 +15,7 @@
  *   request   { op, institution_id, institution_name, reason, module_code?, status?, plan_tier?, valid_to?,
  *               email?, full_name?, bid_disclosure?, category? }   (email + full_name for institution.invite_admin;
  *               bid_disclosure "named" | "anonymous" for institution.set_bid_disclosure;
+ *               answer_days 1-30 for institution.set_answer_days;
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
  *   request   { op: "institution.set_anonymous_bids", allowed, reason }   every bank, no institution_id
  *             or { op: "institution.set_products", institution_id, institution_name, enable, disable, reason }
@@ -51,7 +52,7 @@ const live: Deps = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODULE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const OPS = new Set(["institution.approve", "institution.suspend", "entitlement.set", "institution.invite_admin",
-  "institution.set_bid_disclosure", "institution.move_to_own_realm", "institution.set_products", "four_eyes.lock", "four_eyes.unlock"]);
+  "institution.set_bid_disclosure", "institution.set_answer_days", "institution.move_to_own_realm", "institution.set_products", "four_eyes.lock", "four_eyes.unlock"]);
 const PRODUCT = /^[a-z][a-z0-9_]{1,59}$/;
 const CONTROL = /^[a-z_]+\.[a-z_]+$/;
 const DISCLOSURES = new Set(["named", "anonymous"]);
@@ -107,6 +108,11 @@ export function buildRequest(b: Record<string, unknown>) {
     const mode = str(b.bid_disclosure);
     need(DISCLOSURES.has(mode), "bid_disclosure must be named or anonymous");
     return { op, key: `${iid}:bid_disclosure`, label: `${name}: bids ${mode}`, args: { institution_id: iid, bid_disclosure: mode, reason }, reason };
+  }
+  if (op === "institution.set_answer_days") {
+    const days = b.answer_days;
+    need(typeof days === "number" && Number.isInteger(days) && days >= 1 && days <= 30, "Working days: a whole number from 1 to 30");
+    return { op, key: `${iid}:answer_days`, label: `${name}: ${days} working days to answer`, args: { institution_id: iid, answer_days: days as number, reason }, reason };
   }
   if (op === "four_eyes.lock" || op === "four_eyes.unlock") {
     const category = str(b.category);
