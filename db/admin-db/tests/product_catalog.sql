@@ -49,6 +49,13 @@ SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.publis
 SET ROLE :api_role;
 COMMIT;
 
+-- 2b. The example rate (0025): optional, checked.
+RESET ROLE;
+SELECT catalog._check_product(:'leasing'::jsonb || '{"exampleRatePct": 7.5}')::text = '';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"exampleRatePct": 75}'), 'example rate must be');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"exampleRatePct": "9"}'), 'example rate must be');
+SET ROLE :api_role;
+
 -- 3. Widening the limits of a product on offer takes a second admin.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r3', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
