@@ -11,7 +11,9 @@ import { day, describe } from "./describe";
 import Products from "./Products";
 
 const words = (s: string) => { const t = s.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
-const activeModules = (i: Institution) => i.entitlements.filter((e) => e.status === "active" || e.status === "trial").length;
+/** The modules a bank has now: those in every package, and those granted to it. */
+export const moduleCount = (i: Institution, catalog: Module[]) => catalog.filter((m) => m.in_every_package
+  || i.entitlements.some((e) => e.module_code === m.module_code && (e.status === "active" || e.status === "trial"))).length;
 const stage = (i: Institution) => (i.onboarding_stage === "suspended" ? "danger" : i.approved ? "ok" : "warn");
 const BANK_TABS = [{ key: "overview", label: "Overview" }, { key: "products", label: "Products" }, { key: "modules", label: "Modules" }, { key: "controls", label: "Four-eyes controls" }];
 
@@ -40,7 +42,7 @@ export default function InstitutionsPage() {
           { key: "stage", label: "Stage", sort: (i) => i.onboarding_stage, cell: (i) => <span className="pills"><span className={`pill ${stage(i)}`}>{words(i.onboarding_stage)}</span>{waits(i.institution_id) && <span className="pill warn">Change waiting</span>}</span> },
           { key: "users", label: "Users", num: true, sort: (i) => i.active_members, cell: (i) => i.active_members },
           { key: "products", label: "Products", num: true, sort: (i) => i.products_on, cell: (i) => i.products_on ?? "—" },
-          { key: "modules", label: "Modules", num: true, sort: activeModules, cell: activeModules },
+          { key: "modules", label: "Modules", num: true, sort: (i) => moduleCount(i, view.catalog), cell: (i) => moduleCount(i, view.catalog) },
           { key: "bids", label: "Bids", sort: (i) => i.bid_disclosure, cell: (i) => (i.bid_disclosure === "anonymous" && view.anonymous_bids !== false ? "Anonymously" : "With its name") },
         ]} />}
       {tab === "anonymity" && (typeof view.anonymous_bids === "boolean"
@@ -103,22 +105,22 @@ function Overview({ inst, catalog, busy, onDone }: { inst: Institution; catalog:
   );
 }
 
-function Modules({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
+export function Modules({ inst, catalog, busy, onDone }: { inst: Institution; catalog: Module[]; busy: boolean; onDone: () => void }) {
   const [code, setCode] = useState<string | null>(null);
-  const of = (m: Module) => inst.entitlements.find((x) => x.module_code === m.module_code);
+  const of = (m: Module) => (m.in_every_package ? undefined : inst.entitlements.find((x) => x.module_code === m.module_code));
   return (
     <div className="stack">
       {code && <Ask key={code} kind="module" module={code} inst={inst} catalog={catalog} onCancel={() => setCode(null)} onDone={() => { setCode(null); onDone(); }} />}
       <List id="bank-modules" label="Modules" items={catalog} rowKey={(m) => m.module_code} empty="No modules in the catalogue."
         search={(m) => `${m.name} ${m.module_code} ${m.description ?? ""}`} searchHint="Search modules"
-        filters={[{ key: "state", label: "State", options: [{ value: "on", label: "Granted" }, { value: "off", label: "Not granted" }], test: (m, v) => !!of(m) === (v === "on") }]}
+        filters={[{ key: "state", label: "State", options: [{ value: "on", label: "Granted" }, { value: "off", label: "Not granted" }], test: (m, v) => (!!m.in_every_package || !!of(m)) === (v === "on") }]}
         columns={[
           { key: "name", label: "Module", sort: (m) => m.name, cell: (m) => <><strong>{m.name}</strong><span className="sub">{m.description ?? m.module_code}</span></> },
-          { key: "status", label: "Status", sort: (m) => of(m)?.status, cell: (m) => { const e = of(m); return <span className={`pill ${e?.status === "active" ? "ok" : e?.status === "trial" ? "warn" : ""}`}>{e ? words(e.status) : "Not granted"}</span>; } },
+          { key: "status", label: "Status", sort: (m) => (m.in_every_package ? "" : of(m)?.status), cell: (m) => { const e = of(m); return m.in_every_package ? <span className="pill ok">In every package</span> : <span className={`pill ${e?.status === "active" ? "ok" : e?.status === "trial" ? "warn" : ""}`}>{e ? words(e.status) : "Not granted"}</span>; } },
           { key: "plan", label: "Plan", sort: (m) => of(m)?.plan_tier, cell: (m) => { const e = of(m); return e ? words(e.plan_tier) : "—"; } },
-          { key: "until", label: "Until", sort: (m) => of(m)?.valid_to, cell: (m) => { const e = of(m); return e?.valid_to ? day(e.valid_to) : e ? "No end date" : "—"; } },
+          { key: "until", label: "Until", sort: (m) => of(m)?.valid_to, cell: (m) => { const e = of(m); return e?.valid_to ? day(e.valid_to) : e || m.in_every_package ? "No end date" : "—"; } },
         ]}
-        rowActions={busy ? undefined : (m) => <button type="button" className="ghost" onClick={() => setCode(m.module_code)}>Change</button>} />
+        rowActions={busy ? undefined : (m) => !m.in_every_package && <button type="button" className="ghost" onClick={() => setCode(m.module_code)}>Change</button>} />
     </div>
   );
 }
@@ -215,7 +217,7 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
       </>}
       {kind === "module" && <>
         <label htmlFor="m-code">Module</label>
-        <select id="m-code" value={code} onChange={(e) => setCode(e.target.value)}>{catalog.map((m) => <option key={m.module_code} value={m.module_code}>{m.name}</option>)}</select>
+        <select id="m-code" value={code} onChange={(e) => setCode(e.target.value)}>{catalog.filter((m) => !m.in_every_package).map((m) => <option key={m.module_code} value={m.module_code}>{m.name}</option>)}</select>
         <label htmlFor="m-status">Status</label>
         <select id="m-status" value={status} onChange={(e) => setStatus(e.target.value)}>{["active", "trial", "suspended", "expired"].map((s) => <option key={s}>{s}</option>)}</select>
         <label htmlFor="m-tier">Plan</label>

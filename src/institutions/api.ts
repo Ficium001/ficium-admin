@@ -16,7 +16,11 @@ export type Institution = {
   /** Its own sign-in (ADR 0009); null while it still uses Ficium's shared sign-in. */
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
-export type Module = { module_code: string; name: string; description: string | null; billing_model: string };
+export type Module = {
+  module_code: string; name: string; description: string | null; billing_model: string;
+  /** Every bank has it, so there is nothing to grant (portal-api db/136); missing while portal-api does not say. */
+  in_every_package?: boolean;
+};
 export type ChangeRequest = {
   id: string; op: "institution.approve" | "institution.suspend" | "entitlement.set" | "institution.invite_admin"
     | "institution.set_bid_disclosure" | "institution.set_answer_days" | "institution.set_anonymous_bids"

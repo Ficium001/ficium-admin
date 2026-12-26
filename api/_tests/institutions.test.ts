@@ -64,6 +64,16 @@ describe("/api/institutions (portal admin site)", () => {
     ]);
   });
 
+  it("a module in every package can't be changed for one bank, and nobody is asked to approve it", async () => {
+    const db = fakeAdmin(); const r = res();
+    const p = fakePortal({ "institutions.list": [MCB], "entitlements.catalog": [{ module_code: "DEALS", name: "Deals", in_every_package: true }] });
+    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p })(
+      post({ action: "request", ...base, op: "entitlement.set", module_code: "DEALS", status: "suspended" }), r);
+    expect(r.code).toBe(400);
+    expect(r.body.error).toBe("Deals is in every package, so every bank already has it");
+    expect(db.calls).toHaveLength(0);
+  });
+
   it("approval is refused when the bank changed after the request (the DB compares the fresh read)", async () => {
     const command = { op: "institution.approve", command_id: REQ, maker_sub: "m", args: { institution_id: INST } };
     const db = fakeAdmin({ "api.change_request_approve": { v: { command } } },
