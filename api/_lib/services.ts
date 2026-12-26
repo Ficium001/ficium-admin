@@ -210,9 +210,11 @@ async function getJson(url: string, f: typeof fetch, headers: Record<string, str
 /**
  * Deploys, read from what GitHub records for the latest commit on main. Fixed here: the browser never
  * names a repository.
- *  - Websites (Cloudflare Workers) deploy from GitHub Actions: the check run `deploy-<env>`.
- *  - APIs (Railway) post a commit status `<Railway project> - <service>`. Only this environment's own
- *    project counts (RAILWAY_PROJECT_NAME), so a UAT deploy is never read as production's.
+ *  - GitHub Actions deploys: the check run `deploy-<env>`. On the delivery pipeline (ficium-infra
+ *    docs/PIPELINE.md), which brings database, API and website together, it is one run per step,
+ *    `deploy-<env> / <step>`, and the commit is live once the last one, `On <ENV>`, has passed.
+ *  - APIs not on the pipeline yet (Railway) post a commit status `<Railway project> - <service>`. Only
+ *    this environment's own project counts (RAILWAY_PROJECT_NAME), so a UAT deploy is never read as production's.
  * <env> is DEPLOY_ENV, else Doppler's DOPPLER_ENVIRONMENT, else "uat".
  *
  * GITHUB_STATUS_TOKEN must be a fine-grained token, owner Ficium001, limited to these repositories,
@@ -220,17 +222,17 @@ async function getJson(url: string, f: typeof fetch, headers: Record<string, str
  */
 export const GITHUB_OWNER = "Ficium001";
 export type DeployTarget =
-  | { repo: string; host: "Cloudflare"; kind: "check" }
+  | { repo: string; host: "Cloudflare" | "Railway"; kind: "check" }
   | { repo: string; host: "Railway"; kind: "status"; service: string };
 export const DEPLOYS: Record<string, DeployTarget> = {
   deploy_borrower_app: { repo: "ficium", host: "Cloudflare", kind: "check" },
   deploy_borrower_api: { repo: "ficium", host: "Railway", kind: "status", service: "ficium-api" },
   deploy_app_admin: { repo: "ficium-admin", host: "Cloudflare", kind: "check" },
-  deploy_app_admin_api: { repo: "ficium-admin", host: "Railway", kind: "status", service: "admin-app-api" },
+  deploy_app_admin_api: { repo: "ficium-admin", host: "Railway", kind: "check" },
   deploy_portal: { repo: "ficium-portal", host: "Cloudflare", kind: "check" },
   deploy_portal_api: { repo: "ficium-portal-api", host: "Railway", kind: "status", service: "ficium-portal-api" },
   deploy_portal_admin: { repo: "ficium-admin", host: "Cloudflare", kind: "check" },
-  deploy_portal_admin_api: { repo: "ficium-admin", host: "Railway", kind: "status", service: "admin-portal-api" },
+  deploy_portal_admin_api: { repo: "ficium-admin", host: "Railway", kind: "check" },
   deploy_auth: { repo: "ficium-identity", host: "Railway", kind: "status", service: "ficium-identity" },
 };
 /** A pending deploy older than this is stuck, not running. */
@@ -264,8 +266,28 @@ export function statusMatcher(service: string, env: Env): (context: string) => b
 const WHEN = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Indian/Mauritius" });
 const when = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? WHEN.format(new Date(iso)) : "an unknown time");
 
-type DeployState = { sha: string; state: "success" | "skipped" | "pending" | "failure"; started?: unknown; updated?: unknown; link?: string } | null;
+type DeployState = { sha: string; state: "success" | "skipped" | "pending" | "failure"; started?: unknown; updated?: unknown; link?: string; built?: boolean } | null;
 type Outcome = Pick<Result, "status" | "ms" | "detail" | "link">;
+
+const stateOf = (run: any) =>
+  run.status !== "completed" ? "pending" as const
+    : run.conclusion === "success" ? "success" as const
+    : ["skipped", "cancelled", "neutral"].includes(run.conclusion) ? "skipped" as const : "failure" as const;
+
+/** One deploy from its check runs: a single run named `name`, or the pipeline's, one per step. */
+function deployOf(all: any[], name: string, last: string): DeployState {
+  const runs = all.filter((x) => x?.name === name || String(x?.name).startsWith(`${name} / `));
+  const first = (s: string) => runs.find((x) => stateOf(x) === s);
+  const live = runs.find((x) => (x.name === name || x.name === last) && stateOf(x) === "success");
+  const run = first("failure") ?? first("skipped") ?? live ?? first("pending") ?? runs[0];
+  if (!run) return null;
+  return {
+    sha: String(run.head_sha ?? "unknown").slice(0, 7),
+    state: run !== live && stateOf(run) === "success" ? "pending" : stateOf(run),   // a step passed, the next has not begun
+    started: runs.map((x) => String(x.started_at ?? "")).filter(Boolean).sort()[0],
+    updated: run.completed_at ?? run.started_at, link: logLink(run.html_url), built: run.name === last,
+  };
+}
 
 /** ms is always null: GitHub's round trip says nothing about the deployed service. */
 export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number = Date.now()): Promise<Outcome> {
@@ -276,7 +298,7 @@ export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number =
   }
   const envName = deployEnv(c.env);
   const url = t.kind === "check"
-    ? `https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/check-runs?check_name=deploy-${envName}&filter=latest&per_page=5`
+    ? `https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/check-runs?filter=latest&per_page=100`
     : `https://api.github.com/repos/${GITHUB_OWNER}/${t.repo}/commits/main/status`;
   const r = await getJson(url, c.fetchImpl, {
     Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ficium-admin",
@@ -299,14 +321,7 @@ export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number =
 
   let d: DeployState;
   if (t.kind === "check") {
-    const run = Array.isArray(r.body?.check_runs) ? r.body.check_runs[0] : undefined;
-    d = run ? {
-      sha: String(run.head_sha ?? "unknown").slice(0, 7),
-      state: run.status !== "completed" ? "pending"
-        : run.conclusion === "success" ? "success"
-        : ["skipped", "cancelled", "neutral"].includes(run.conclusion) ? "skipped" : "failure",
-      started: run.started_at, updated: run.completed_at ?? run.started_at, link: logLink(run.html_url),
-    } : null;
+    d = deployOf(Array.isArray(r.body?.check_runs) ? r.body.check_runs : [], `deploy-${envName}`, `deploy-${envName} / On ${envName.toUpperCase()}`);
   } else {
     const match = statusMatcher(t.service, c.env);
     const all = Array.isArray(r.body?.statuses) ? r.body.statuses : [];
@@ -320,10 +335,10 @@ export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number =
       started: s.created_at ?? s.updated_at, updated: s.updated_at, link: logLink(s.target_url),
     } : null;
   }
-  const what = t.kind === "check" ? `a deploy-${envName} run` : `a Railway deploy status for ${t.service}`;
+  const what = t.kind === "check" ? `deploy-${envName} run` : `Railway deploy status for ${t.service}`;
   if (!d) {
     return { status: "unknown", ms: null,
-      detail: `The latest commit on main has no ${what} yet. If it stays like this, check that ${t.host === "Railway" ? "Railway is connected to this repository" : "the deploy workflow ran"}.` };
+      detail: `The latest commit on main has no ${what} yet. If it stays like this, check that ${t.kind === "status" ? "Railway is connected to this repository" : "the deploy workflow ran"}.` };
   }
   const log = t.kind === "check" ? "the GitHub Actions log" : "the Railway build log";
   if (d.state === "success") return { status: "up", ms: null, link: d.link, detail: `Commit ${d.sha} is live, deployed ${when(d.updated)}.` };
@@ -337,6 +352,10 @@ export async function deployProbe(t: DeployTarget, c: ProbeContext, at: number =
         detail: `The deploy of commit ${d.sha} has been running for ${Math.floor(age / 60_000)} minutes. The previous deploy keeps serving until it finishes.` };
     }
     return { status: "up", ms: null, link: d.link, detail: `Deploying commit ${d.sha} now. The previous deploy keeps serving until it finishes.` };
+  }
+  if (d.built) {
+    return { status: "down", ms: null, link: d.link,
+      detail: `Commit ${d.sha} was built but did not pass on ${envName.toUpperCase()} (${when(d.updated)}). The GitHub Actions log says how far it got and which version is serving.` };
   }
   // failed: the platform keeps serving the last successful deploy.
   return { status: "down", ms: null, link: d.link,

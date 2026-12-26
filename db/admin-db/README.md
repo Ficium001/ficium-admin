@@ -100,6 +100,8 @@ manager / Railway variables.
 
 ## Migrations
 
+On UAT the delivery pipeline runs these for `app_admin` and `portal_admin` before each deployment
+(`deploy/pipeline.json`). By hand, and for `cluster` (roles) always:
 `./migrate.sh cluster|app_admin|portal_admin` with `OPERATOR_URL` set.
 Files are immutable once applied (checksum-enforced): fix forward with a new
 numbered file. `platform/0001_platform.sql.tmpl` is the source for both
