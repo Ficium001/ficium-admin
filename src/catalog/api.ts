@@ -15,7 +15,7 @@ export type State = {
   requests: Request[]; history: Change[];
 };
 
-// Shares the /api/kyc function file (12-function limit on the Vercel plan); see api/_lib/catalog.ts.
+// Shares the /api/kyc function file; see api/_lib/catalog.ts.
 async function call(init?: RequestInit): Promise<State> {
   const r = await apiFetch("/api/kyc?module=products", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

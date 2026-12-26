@@ -13,11 +13,11 @@
  * the admin database (audited); an approved change reaches the app through the outbox.
  *
  * This file also serves /api/clients?module=dp (data protection requests, _lib/data-protection.ts) and
- * /api/clients?module=cases (complaints and support cases, _lib/support-cases.ts): the Vercel plan
- * allows 12 function files and this repo has 12.
+ * /api/clients?module=cases (complaints and support cases, _lib/support-cases.ts).
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { kickDispatch } from "./_lib/kick.js";
 import { appClients, AppClientsError, type AppClients } from "./_lib/app-clients.js";
 import { MIN_REASON } from "./_lib/checks.js";
 import { isUuid } from "./_lib/offers.js";

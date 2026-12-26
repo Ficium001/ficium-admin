@@ -18,7 +18,7 @@ type Change = { id: number; changed_at: string; key: string; old_value: Value; n
 export type State = { actor: string; can: { change: boolean; approve: boolean };
   settings: Setting[]; requests: Request[]; history: Change[] };
 
-// Shares the /api/kyc function file (12-function limit on the Vercel plan); see api/_lib/settings.ts.
+// Shares the /api/kyc function file; see api/_lib/settings.ts.
 async function call(init?: RequestInit): Promise<State> {
   const r = await apiFetch("/api/kyc?module=settings", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

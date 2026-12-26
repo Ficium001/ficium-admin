@@ -32,11 +32,19 @@ async function ssoPost(path: "refresh" | "logout"): Promise<Response> {
 }
 export const isSignedIn = () => token !== null;
 
-/** One refresh at a time; null when there is no valid session. */
+/**
+ * One refresh at a time. Null when there is no new token: the session is over, and then the sign-in page
+ * shows; or nobody answered (Keycloak restarting, no network), and then everything stays as it was, so no
+ * half-filled form is lost for it.
+ */
 export function refresh(): Promise<string | null> {
   refreshing ??= ssoPost("refresh")
-    .then(async (r) => { set(r.ok ? ((await r.json()) as TokenResponse).access_token ?? null : null); return token; })
-    .catch(() => { set(null); return null; })
+    .then(async (r) => {
+      if (r.ok) set(((await r.json()) as TokenResponse).access_token ?? null);
+      else if (r.status < 500) set(null);
+      return r.ok ? token : null;
+    })
+    .catch(() => null)
     .finally(() => { refreshing = null; });
   return refreshing;
 }
@@ -53,7 +61,9 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   const go = () => fetch(input, { ...init, credentials: "same-origin",
     headers: { ...(init.headers as Record<string, string> | undefined), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   let r = await go();
-  if (r.status === 401 && (await refresh())) r = await go();
-  if (r.status === 401) set(null);
+  if (r.status === 401 && (await refresh())) {
+    r = await go();
+    if (r.status === 401) set(null);
+  }
   return r;
 }

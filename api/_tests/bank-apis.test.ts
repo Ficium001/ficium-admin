@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { acrossCopies, bankEnv, ownBanks, traffic } from "../_lib/bank-apis.js";
-import { PortalApiError, type PortalCall } from "../_lib/portal-api.js";
+import { PortalApiError, type PortalCall } from "../_lib/portal-call.js";
 
 const ENV = { BANKS_OWN_API: "blue,coral", BANK_API_URL: "https://{bank}-api.example.net", BANK_KEY_ROOT: "r".repeat(40) };
 const SHARED = "i-old", BLUE = "i-blue", CORAL = "i-coral";

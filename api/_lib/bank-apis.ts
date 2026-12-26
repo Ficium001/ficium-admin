@@ -18,7 +18,7 @@
  * what the four-eyes check compares with, so a change that got stuck half way can simply be approved again.
  */
 import { createHmac } from "node:crypto";
-import { PortalApiError, type PortalCall } from "./portal-api.js";
+import { PortalApiError, type PortalCall } from "./portal-call.js";
 
 type Env = Record<string, string | undefined>;
 type Args = Record<string, unknown>;

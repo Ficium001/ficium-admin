@@ -341,10 +341,10 @@ function StatementSection({ banks }: { banks: View["institutions"] }) {
               </tr>
             ))}</tbody>
             <tfoot>
-              <tr><th colSpan={4}>Total, {st.totals.deals} deal{st.totals.deals === 1 ? "" : "s"}</th><th className="num">{money(st.totals.commission, cur)}</th><th colSpan={2} /></tr>
+              <tr><th colSpan={4}>Total, {st.totals.deals} deal{st.totals.deals === 1 ? "" : "s"}</th><th className="num">{money(st.totals.commission, cur)}</th><td colSpan={2} /></tr>
               {(st.adjustments ?? []).length > 0 && <>
-                <tr><th colSpan={4}>Clawbacks</th><th className="num">{money(st.totals.adjustments ?? 0, cur)}</th><th colSpan={2} /></tr>
-                <tr><th colSpan={4}>Net</th><th className="num">{money(st.totals.net ?? st.totals.commission, cur)}</th><th colSpan={2} /></tr>
+                <tr><th colSpan={4}>Clawbacks</th><th className="num">{money(st.totals.adjustments ?? 0, cur)}</th><td colSpan={2} /></tr>
+                <tr><th colSpan={4}>Net</th><th className="num">{money(st.totals.net ?? st.totals.commission, cur)}</th><td colSpan={2} /></tr>
               </>}
             </tfoot>
           </table></div>

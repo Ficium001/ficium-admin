@@ -30,7 +30,7 @@ export function Diff({ c, team }: { c: Change; team: Team }) {
   if (c.op === "group_retire") rows.push(["Group", "in use", "retired, all permissions removed"]);
   return (
     <div className="change"><table>
-      <thead><tr><th></th><th>Now</th><th>After approval</th></tr></thead>
+      <thead><tr><td></td><th>Now</th><th>After approval</th></tr></thead>
       <tbody>{rows.map(([k, x, y]) => <tr key={k} className="changed"><th>{k}</th><td>{x || "—"}</td><td><strong>{y || "—"}</strong></td></tr>)}</tbody>
     </table></div>
   );

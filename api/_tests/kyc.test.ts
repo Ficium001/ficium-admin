@@ -4,7 +4,7 @@ import { AuthError } from "../_lib/access.js";
 import { res, fakeAdmin, staffOk, KJ } from "./admin-harness.js";
 
 const VIEW = { v: { actor: "kj@ficium.net", settings: { face_match: true }, versions: { face_match: 3 }, history: [] } };
-const body = (b: Record<string, unknown>) => ({ method: "POST", headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1", "x-vercel-id": "req-1" }, body: b });
+const body = (b: Record<string, unknown>) => ({ method: "POST", headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1", "x-request-id": "req-1" }, body: b });
 const good = { key: "face_match", value: false, version: 3, reason: "Face matching service down, ticket #12" };
 
 describe("/api/kyc on the admin DB", () => {

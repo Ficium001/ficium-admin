@@ -1,6 +1,5 @@
 /**
- * Incidents (both sites). Served by the /api/audit function file as /api/audit?module=incidents:
- * the Vercel plan allows 12 function files and this repo has 12.
+ * Incidents (both sites). Served by the /api/audit function file as /api/audit?module=incidents.
  *
  *   GET  ?module=incidents -> { actor, now, can_manage, can_close, open: [...], closed: [...] }
  *   POST ?module=incidents (every answer is the fresh view)

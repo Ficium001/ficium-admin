@@ -14,7 +14,7 @@ export type Marketplace = {
 };
 export type Loaded = { actor: string; marketplace: Marketplace };
 
-// Shares the /api/kyc function file (12-function limit on the Vercel plan); see api/_lib/marketplace.ts.
+// Shares the /api/kyc function file; see api/_lib/marketplace.ts.
 export async function load(days: Days): Promise<Loaded> {
   const r = await apiFetch(`/api/kyc?module=marketplace&days=${days}`);
   const body = await r.json().catch(() => ({}));

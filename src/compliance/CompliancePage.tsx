@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import History from "../shared/History";
 import { useLoad } from "../shared/useLoad";
 import List, { optionsFrom } from "../ui/List";
@@ -73,10 +73,7 @@ function Decided({ banks, types }: { banks: Overview; types: DocTypesView }) {
 
 function BankDetail({ bank, hasPending, onChange, onNotice }:
   { bank: Bank; hasPending: boolean; onChange: () => void; onNotice: (msg: string) => void }) {
-  const [docs, setDocs] = useState<Doc[] | null>(null);
-  const [err, setErr] = useState("");
-  const reload = () => loadDocuments(bank.institution_id).then(setDocs).catch((e) => setErr(e.message));
-  useEffect(() => { reload(); }, [bank.institution_id]);
+  const { data: docs, error: err, reload } = useLoad<Doc[]>(() => loadDocuments(bank.institution_id), [bank.institution_id]);
 
   const waiverActive = !!bank.waived_until && !bank.waiver_revoked_at && new Date(bank.waived_until) > new Date();
   return (
