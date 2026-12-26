@@ -29,7 +29,8 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
-import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
+import { portalApi, bearer } from "./_lib/portal-api.js";
+import { PortalApiError, type PortalCall } from "./_lib/portal-call.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
 import type { Req, Res } from "./_lib/http.js";

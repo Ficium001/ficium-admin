@@ -7,3 +7,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+  # The API's image (Dockerfile.api).
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }

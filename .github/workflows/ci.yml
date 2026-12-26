@@ -3,9 +3,11 @@ on:
   pull_request:
   push: { branches: [main] }
 permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -17,6 +19,7 @@ jobs:
       - name: Expected admin-DB migrations list is up to date
         run: node scripts/expected-migrations.mjs --check
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - name: Dead-code guard (no orphaned files, unused deps, exports or types, no duplicate exports)
         run: npx knip --include files,dependencies,exports,types,duplicates
@@ -27,8 +30,10 @@ jobs:
         run: "! grep -rEn 'SERVICE_ROLE|service_role' --include=*.ts --include=*.tsx api src"
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
       - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
-        with: { extra_args: --only-verified }
+        # version: the scanner itself. Without it the action runs whatever is newest.
+        with: { version: 3.101.0, extra_args: --only-verified }

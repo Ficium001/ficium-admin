@@ -6,7 +6,7 @@ import { res, fakeAdmin, staffOk } from "./admin-harness.js";
 const INST = "33333333-3333-4333-8333-333333333333";
 const DT = "66666666-6666-4666-8666-666666666666";
 const REQ = "55555555-5555-4555-8555-555555555555";
-const H = { authorization: "Bearer staff-token", "x-vercel-id": "req-9" };
+const H = { authorization: "Bearer staff-token", "x-request-id": "req-9" };
 const post = (b: Record<string, unknown>) => ({ method: "POST", headers: H, body: b });
 const PATH = `${INST}/staff/${DT}/77777777-7777-4777-8777-777777777777.pdf`;
 const TYPE = { action: "doc_type_request", code: "board_resolution", label: "Board resolution", is_mandatory: true,

@@ -1,7 +1,6 @@
 /**
  * Data protection requests and the retention schedule (app site only). Served by the
- * /api/clients function file as /api/clients?module=dp: the Vercel plan allows 12 function
- * files and this repo has 12.
+ * /api/clients function file as /api/clients?module=dp.
  *
  *   GET  ?module=dp -> { actor, today, can_manage, can_close, open: [...], closed: [...], retention: [...] }
  *   POST ?module=dp (every answer is the fresh view)

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler, cleanSnapshot, merge, appProduct, portalProduct, type Deps, type Product, type Snapshot } from "../_lib/api-traffic.js";
 import { route } from "../audit.js";
-import { PortalApiError } from "../_lib/portal-api.js";
+import { PortalApiError } from "../_lib/portal-call.js";
 import { res, fakeAdmin, staffOk, KJ } from "./admin-harness.js";
 
 const ID = "0190a000-0000-7000-8000-000000000001";

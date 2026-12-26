@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { makeHandler, runProbe, resetProbeWindow, servicesFor, originOf, PROBES, MIN_INTERVAL_MS, DEPLOYS, deployProbe, deployEnv, statusMatcher, logLink, type Deps, type ProbeContext } from "../_lib/services.js";
 import { route } from "../audit.js";
-import { PortalApiError } from "../_lib/portal-api.js";
+import { PortalApiError } from "../_lib/portal-call.js";
 import { AuthError } from "../_lib/access.js";
 import { res, fakeAdmin, staffOk, KJ } from "./admin-harness.js";
 import { EXPECTED_MIGRATIONS } from "../_lib/expected-migrations.js";

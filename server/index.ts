@@ -2,8 +2,7 @@
  * server/index.ts
  * ─────────────────────────────────────────────────────────────
  * Admin API as one long-running Node service per admin site (Railway,
- * Singapore), behind Cloudflare Tunnel. Replaces the Vercel functions without
- * changing them. ADMIN_SITE (app | portal) selects the site, as on Vercel.
+ * Singapore), behind Cloudflare Tunnel. ADMIN_SITE (app | portal) selects the site.
  * See ficium-infra docs/adr/0007.
  *
  *   PORT                    listen port (Railway sets it)
@@ -13,7 +12,7 @@
  *                           CF-Connecting-IP is the real client and replaces
  *                           any client-sent X-Forwarded-For (rate limits key
  *                           on it). Otherwise the header could be forged.
- *   MAX_BODY_BYTES          default 4.5 MiB (Vercel parity)
+ *   MAX_BODY_BYTES          default 4.5 MiB
  *
  * Stateless by design so it can run as several replicas: anything that must
  * be shared lives in Postgres, never in process memory.
@@ -65,6 +64,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const requestId = typeof req.headers["cf-ray"] === "string" ? String(req.headers["cf-ray"]) : randomUUID();
+  req.headers["x-request-id"] = requestId; // never the caller's own: it goes in the audit trail
   applyBaseHeaders(res, requestId);
   const path = new URL(req.url ?? "/", "http://localhost").pathname.replace(/\/+$/, "") || "/";
 

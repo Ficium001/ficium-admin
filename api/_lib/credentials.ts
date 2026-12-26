@@ -1,6 +1,6 @@
 /**
  * Keys and tokens (both sites). Served by the /api/audit function file as
- * /api/audit?module=credentials: the Vercel plan allows 12 function files and this repo has 12.
+ * /api/audit?module=credentials.
  *
  *   GET  ?module=credentials -> { actor, can_manage, today, items: [...], retired: [...] }
  *   POST ?module=credentials (every answer is the fresh view)

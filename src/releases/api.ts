@@ -15,7 +15,7 @@ export type Usage = { generated_at: string; policy: { platform: string; version:
 export type State = { actor: string; can_request: boolean; can_approve: boolean; policy: Policy[]; requests: Request[] };
 export type Loaded = State & { usage: Usage | null; usage_error: string | null };
 
-// Shares the /api/kyc function file (12-function limit on the Vercel plan); see api/_lib/releases.ts.
+// Shares the /api/kyc function file; see api/_lib/releases.ts.
 async function call<T>(init?: RequestInit): Promise<T> {
   const r = await apiFetch("/api/kyc?module=releases", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

@@ -41,7 +41,8 @@ export function useList<T>(id: string, items: readonly T[], o: {
     ?? { q: "", filters: {}, sort: o.initialSort ?? null, page: 1, size: o.pageSize ?? 25 });
   const set = (patch: Partial<ListState>) => setS((x) => { const n = { ...x, page: 1, ...patch }; memory.set(id, n); return n; });
 
-  const rows = useMemo(() => applyList(items, s, o), [items, s, o.columns, o.filters, o.search]);
+  const { columns, filters, search } = o;
+  const rows = useMemo(() => applyList(items, s, { columns, filters, search }), [items, s, columns, filters, search]);
   const pages = Math.max(1, Math.ceil(rows.length / s.size));
   const page = Math.min(s.page, pages);
   const from = (page - 1) * s.size;

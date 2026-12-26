@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler } from "../compliance.js";
-import { PortalApiError, sign, portalApi, bearer } from "../_lib/portal-api.js";
+import { sign, portalApi, bearer } from "../_lib/portal-api.js";
+import { PortalApiError } from "../_lib/portal-call.js";
 import { currentSite, onlyOn } from "../_lib/site.js";
 import { createHmac } from "node:crypto";
 import { res, fakeAdmin, staffOk } from "./admin-harness.js";
@@ -8,7 +9,7 @@ import { res, fakeAdmin, staffOk } from "./admin-harness.js";
 const INST = "33333333-3333-4333-8333-333333333333";
 const DOC = "44444444-4444-4444-8444-444444444444";
 const REQ = "55555555-5555-4555-8555-555555555555";
-const H = { authorization: "Bearer staff-token", "x-vercel-id": "req-9" };
+const H = { authorization: "Bearer staff-token", "x-request-id": "req-9" };
 const post = (b: Record<string, unknown>) => ({ method: "POST", headers: H, body: b });
 
 const portal = (answer: unknown = { ok: true }) => vi.fn(async () => answer);

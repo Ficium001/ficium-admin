@@ -10,7 +10,8 @@
  * and reach the borrower app through the outbox; the dispatcher is kicked at once.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { kickDispatch } from "./_lib/kick.js";
 import { appKyc, AppKycError, type AppKyc } from "./_lib/app-kyc.js";
 import { MIN_REASON } from "./_lib/checks.js";
 import { isUuid } from "./_lib/offers.js";

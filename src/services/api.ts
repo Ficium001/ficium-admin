@@ -5,7 +5,7 @@ export type Service = { key: string; label: string; what: string; runs_on: strin
 export type Result = { key: string; status: Status; ms: number | null; detail: string; checked_at: string; link?: string };
 export type Loaded = { actor: string; services: Service[]; results: Result[]; checked_at: string };
 
-// Shares the /api/audit function file (12-function limit on the Vercel plan); see api/_lib/services.ts.
+// Shares the /api/audit function file; see api/_lib/services.ts.
 async function call(init?: RequestInit): Promise<Loaded> {
   const r = await apiFetch("/api/audit?module=services", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

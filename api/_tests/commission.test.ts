@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler, buildRequest, percentToFraction } from "../commission.js";
-import { PortalApiError } from "../_lib/portal-api.js";
+import { PortalApiError } from "../_lib/portal-call.js";
 import { res, fakeAdmin, staffOk, fakePortal } from "./admin-harness.js";
 
 const INST = "33333333-3333-4333-8333-333333333333";

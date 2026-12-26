@@ -83,6 +83,8 @@ function Entries({ source }: { source: Source }) {
     try { const e = await fetchEvents(source, before, prefix.trim()); setEvents([...keep, ...e]); setMore(e.length === 100); setError(""); }
     catch (x) { setError((x as Error).message); } finally { setBusy(false); }
   };
+  // The newest entries once, when the tab opens; the rest when asked.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void read("", []); }, []);
   const last = events?.at(-1);
   const lines = (events ?? []).map(line);
