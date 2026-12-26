@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { LinesBox, ListBox, lines } from "./ListBox";
 import type { CatalogQuestion, QuestionType } from "./schema";
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -27,9 +28,8 @@ export function blankQuestion(type: QuestionType, n: number): CatalogQuestion {
   }
 }
 
-const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 /** "Refinance = Current property value" lines <-> { Refinance: "Current property value" } */
-const pairs = (s: string) => Object.fromEntries(lines(s).map((l) => l.split("=").map((x) => x.trim())).filter((p) => p.length === 2 && p[0] && p[1]));
+const pairs = (s: string): Record<string, string> | undefined => Object.fromEntries(lines(s).map((l) => l.split("=").map((x) => x.trim())).filter((p) => p.length === 2 && p[0] && p[1]));
 const unpairs = (o: Record<string, string> | undefined) => Object.entries(o ?? {}).map(([k, v]) => `${k} = ${v}`).join("\n");
 const fieldName = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "").slice(0, 40);
 
@@ -88,9 +88,7 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
             onChange={(e) => set({ required: e.target.checked })} /> An answer is required</label>
         )}
         {q.type === "select" && (
-          <div className="fld"><label htmlFor={id("opts")}>Answers, one per line</label>
-            <textarea id={id("opts")} rows={Math.max(3, (q.options?.length ?? 0) + 1)} value={(q.options ?? []).join("\n")}
-              onChange={(e) => set({ options: lines(e.target.value) })} /></div>
+          <LinesBox id={id("opts")} label="Answers, one per line" value={q.options ?? []} onChange={(options) => set({ options })} />
         )}
 
         {q.type === "choices" && (
@@ -105,9 +103,7 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
                     <div className="fld"><label htmlFor={id(`g${gi}k`)}>Field name</label>
                       <input id={id(`g${gi}k`)} value={g.key} disabled={lockedKeys.has(g.key)} onChange={(e) => setG({ key: fieldName(e.target.value) })} /></div>
                   </div>
-                  <div className="fld"><label htmlFor={id(`g${gi}o`)}>Answers, one per line</label>
-                    <textarea id={id(`g${gi}o`)} rows={Math.max(3, g.options.length + 1)} value={g.options.join("\n")}
-                      onChange={(e) => setG({ options: lines(e.target.value) })} /></div>
+                  <LinesBox id={id(`g${gi}o`)} label="Answers, one per line" value={g.options} onChange={(options) => setG({ options })} />
                   {(q.groups?.length ?? 0) > 1 && (
                     <div className="actions"><button className="ghost destructive-ghost"
                       onClick={() => set({ groups: q.groups!.filter((_, i) => i !== gi) })}>Remove group</button></div>
@@ -136,17 +132,15 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
               <div className="fld"><label htmlFor={id("lk")}>Rename the price by the answer to (field, optional)</label>
                 <input id={id("lk")} value={q.costLabels?.key ?? ""}
                   onChange={(e) => set({ costLabels: e.target.value ? { key: fieldName(e.target.value), labels: q.costLabels?.labels ?? {} } : undefined })} /></div>
-              <div className="fld"><label htmlFor={id("ll")}>Answer = price label, one per line</label>
-                <textarea id={id("ll")} rows={3} value={unpairs(q.costLabels?.labels)} disabled={!q.costLabels}
-                  onChange={(e) => q.costLabels && set({ costLabels: { ...q.costLabels, labels: pairs(e.target.value) } })} /></div>
+              <ListBox id={id("ll")} label="Answer = price label, one per line" value={q.costLabels?.labels} read={pairs} show={unpairs} disabled={!q.costLabels}
+                onChange={(labels) => q.costLabels && set({ costLabels: { ...q.costLabels, labels: labels ?? {} } })} />
             </div>
             <div className="two">
               <div className="fld"><label htmlFor={id("fk")}>Only for these answers to (field, optional)</label>
                 <input id={id("fk")} value={q.financeWhen?.key ?? ""}
                   onChange={(e) => set({ financeWhen: e.target.value ? { key: fieldName(e.target.value), values: q.financeWhen?.values ?? [] } : undefined })} /></div>
-              <div className="fld"><label htmlFor={id("fv")}>Answers, one per line</label>
-                <textarea id={id("fv")} rows={3} value={(q.financeWhen?.values ?? []).join("\n")} disabled={!q.financeWhen}
-                  onChange={(e) => q.financeWhen && set({ financeWhen: { ...q.financeWhen, values: lines(e.target.value) } })} /></div>
+              <LinesBox id={id("fv")} label="Answers, one per line" value={q.financeWhen?.values ?? []} disabled={!q.financeWhen}
+                onChange={(values) => q.financeWhen && set({ financeWhen: { ...q.financeWhen, values } })} />
             </div>
             {q.financeWhen && (
               <div className="fld"><label htmlFor={id("fq")}>Otherwise ask (a plain amount)</label>

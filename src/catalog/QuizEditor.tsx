@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
 import { quizProblems, type CatalogProduct, type CatalogQuiz } from "./schema";
+import { ListBox, lines } from "./ListBox";
 import { saveQuiz, type State } from "./api";
 
 /** "Under 1 year = 1" lines <-> [{ label, score }] */
 const toLines = (o: { label: string; score: number }[]) => o.map((x) => `${x.label} = ${x.score}`).join("\n");
-const fromLines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+const fromLines = (s: string) => lines(s).map((l) => {
   const i = l.lastIndexOf("=");
   return i < 0 ? { label: l, score: 0 } : { label: l.slice(0, i).trim(), score: Number(l.slice(i + 1).trim()) || 0 };
 });
@@ -44,8 +45,8 @@ export function QuizEditor({ state, onSaved, onCancel }: { state: State; onSaved
               <input id={`qq${i}`} value={x.question} maxLength={200} onChange={(e) => setQuestion(i, { question: e.target.value })} /></div>
             <div className="fld"><label htmlFor={`qs${i}`}>Help text (optional)</label>
               <input id={`qs${i}`} value={x.subtext ?? ""} maxLength={300} onChange={(e) => setQuestion(i, { subtext: e.target.value || undefined })} /></div>
-            <div className="fld"><label htmlFor={`qo${i}`}>Answers with their score, one per line ("Answer = 2")</label>
-              <textarea id={`qo${i}`} rows={4} value={toLines(x.options)} onChange={(e) => setQuestion(i, { options: fromLines(e.target.value) })} /></div>
+            <ListBox id={`qo${i}`} label={'Answers with their score, one per line ("Answer = 2")'} rows={4} value={x.options} read={fromLines} show={toLines}
+              onChange={(options) => setQuestion(i, { options })} />
             {q.questions.length > 1 && (
               <div className="actions"><button className="ghost destructive-ghost"
                 onClick={() => setQ({ ...q, questions: q.questions.filter((_, j) => j !== i) })}>Remove question</button></div>

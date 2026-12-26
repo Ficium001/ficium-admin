@@ -65,7 +65,8 @@ export default function ProductsPage() {
               { key: "questions", label: "Questions", num: true, sort: (r) => r.doc.questions.length, cell: (r) => r.doc.questions.length },
             ]}
             expand={(r) => { const w = waiting(r.code); return <div className="stack">
-              <Facts rows={[["Description", r.doc.hint], ["Code", <code>{r.code}</code>], ["Link words", r.doc.aliases.join(", ")]]} />
+              <Facts rows={[["Description", r.doc.hint], ["Info page", r.doc.info ? `Last checked on ${r.doc.info.checkedOn}${r.doc.info.source ? `, source ${r.doc.info.source}` : ""}` : "Not written"],
+                ["On Home", r.doc.home ? "Yes" : "No"], ["Code", <code>{r.code}</code>], ["Link words", r.doc.aliases.join(", ")]]} />
               <ol className="bullets">{r.doc.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ol>
               {w ? <WaitingNote id={w.id} /> : state.can.change && <div className="actions left"><a className="primary" href={`#products/edit/${r.code}`}>Edit</a></div>}
             </div>; }} />)}

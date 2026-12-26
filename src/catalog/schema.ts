@@ -1,7 +1,8 @@
 /**
  * Kept in step with the borrower app (ficium: src/individual/requests/catalog/types.ts).
- * The admin DB checks the same rules again (0022_product_catalog); this copy gives
- * instant feedback while editing.
+ * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info); this
+ * copy gives instant feedback while editing. Only here and in the DB: a product on offer needs
+ * an info page. The app shows a product without one rather than drop the whole catalogue.
  *
  * @module catalog/schema
  * The product catalogue: every product a borrower can ask for, its limits, the
@@ -73,10 +74,27 @@ const questionSchema = z.object({
   groups:      z.array(z.object({ key, label: text(80), options: z.array(option).min(2).max(12) })).min(1).max(4).optional(),
 });
 
+/** What a client reads before asking (/products/<code>). Never a rate or a return: only a bank's offer has one. */
+const items = (max: number, length: number) => z.array(z.string().trim().min(1).max(length, `a line can have up to ${length} characters`))
+  .min(1, "write at least one line").max(max, `up to ${max} lines`);
+const infoSchema = z.object({
+  about:     z.string().trim().min(1, "say what the product is").max(400),
+  who:       items(6, 200),
+  rules:     items(8, 200),
+  /** Papers to have ready: what banks ask for on Ficium (portal-api, standard deal stages). */
+  papers:    items(10, 120),
+  watch:     items(8, 200),
+  /** Where the rules come from, e.g. "Bank of Mauritius", and the day somebody last checked them. Shown to the client. */
+  source:    z.string().max(80).optional(),
+  checkedOn: z.iso.date("say which day it was checked"),
+});
+
 const productSchema = z.object({
   code:          z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/),
   productType:   z.enum(PRODUCT_TYPES),
   active:        z.boolean(),
+  /** Has a tile on Home. */
+  home:          z.boolean().optional(),
   label:         text(40),
   hint:          z.string().max(160),
   icon:          z.enum(ICON_NAMES),
@@ -93,6 +111,7 @@ const productSchema = z.object({
   exampleRatePct: z.number().min(0.1).max(60).optional(),
   /** Words that open this product from a link, e.g. /requests/new?type=vehicle. */
   aliases:       z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(10).default([]),
+  info:          infoSchema.optional(),
   questions:     z.array(questionSchema).max(30),
 });
 
@@ -119,6 +138,7 @@ const catalogSchema = z.object({
 type Catalog = z.infer<typeof catalogSchema>;
 export type CatalogProduct = z.infer<typeof productSchema>;
 export type CatalogQuestion = z.infer<typeof questionSchema>;
+export type ProductPage = z.infer<typeof infoSchema>;
 export type CatalogQuiz = z.infer<typeof quizSchema>;
 export type QuestionType = CatalogQuestion["type"];
 
@@ -156,6 +176,7 @@ function catalogProblems(c: Catalog): string[] {
     const at = `${p.label} (${p.code})`;
     if (codes.has(p.code)) out.push(`${at}: the code is used twice.`);
     codes.add(p.code);
+    if (p.active && !p.info) out.push(`${at}: write its info page before offering it.`);
     if (p.minAmount > p.maxAmount) out.push(`${at}: the minimum amount is above the maximum.`);
     if (p.defaultAmount < p.minAmount || p.defaultAmount > p.maxAmount) out.push(`${at}: the default amount is outside the limits.`);
     if (p.minTerm > p.maxTerm) out.push(`${at}: the shortest term is above the longest.`);

@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import seed from "./seed.test-fixture.json";
 import { needsApproval, productProblems, quizProblems, type CatalogProduct, type CatalogQuiz } from "./schema";
 import { ProductEditor } from "./ProductEditor";
-import type { State } from "./api";
+import { lines, shownText } from "./ListBox";
+import { describe as describeChange } from "./describe";
+import type { Request, State } from "./api";
 
 const products = seed.products as CatalogProduct[];
 const quiz = seed.quiz as CatalogQuiz;
@@ -30,6 +32,24 @@ describe("catalogue rules in the admin site (same as the admin DB)", () => {
     expect(needsApproval(old, { ...old, hint: "new words" })).toBe(false);
     expect(needsApproval(null, { ...old, active: false })).toBe(false);
   });
+  it("a product on offer needs its info page, and says what is missing from it", () => {
+    const { info, ...without } = leasing();
+    expect(productProblems(without, products, quiz).join()).toMatch(/write its info page before offering it/);
+    expect(productProblems({ ...without, active: false }, products, quiz)).toEqual([]);
+    expect(productProblems({ ...without, info: { ...info!, rules: [] } }, products, quiz).join()).toMatch(/info › rules: write at least one line/);
+    expect(productProblems({ ...without, info: { ...info!, checkedOn: "2026-02-30" } }, products, quiz).join()).toMatch(/which day it was checked/);
+  });
+  it("the approver is told when a request also changes the info page", () => {
+    const old = leasing(), next = { ...leasing(), maxAmount: 9_000_000 };
+    const told = (new_doc: CatalogProduct) => describeChange({ new_doc, current_doc: old } as Request).join();
+    expect(told(next)).not.toMatch(/info page/);
+    expect(told({ ...next, info: { ...old.info!, about: "Other words." } })).toMatch(/Also changes the info page/);
+  });
+  it("a one-per-line box keeps a space and a new line while they are typed", () => {
+    const show = (v: string[]) => v.join("\n");
+    for (const typed of ["New ", "New kitchen\n", "\n\nRoof"]) expect(shownText(typed, lines(typed), lines, show)).toBe(typed);
+    expect(shownText("typed for another question", ["Roof"], lines, show)).toBe("Roof"); // the value changed underneath, e.g. moved up
+  });
   it("the editor shows a product's questions and preview", () => {
     const state = { products: products.map((doc, i) => ({ code: doc.code, sort: i, doc, version: 1, updated_at: "", updated_by: null })),
       quiz: { doc: quiz, version: 1, updated_at: "", updated_by: null } } as unknown as State;
@@ -37,5 +57,7 @@ describe("catalogue rules in the admin site (same as the admin DB)", () => {
     expect(html).toContain("What do you want to do?");
     expect(html).toContain("Property price");
     expect(html).toContain("Review and post");
+    expect(html).toContain("Your loan repayments together can take at most half of your pay before deductions.");
+    expect(html).toContain("Title deed or sale agreement");
   });
 });

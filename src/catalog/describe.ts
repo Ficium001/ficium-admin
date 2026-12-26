@@ -13,6 +13,7 @@ export function describe(r: Request): string[] {
     if (n.minAmount !== o.minAmount || n.maxAmount !== o.maxAmount) out.push(`Amount ${mur(o.minAmount)}–${mur(o.maxAmount)} → ${mur(n.minAmount)}–${mur(n.maxAmount)}.`);
     if (n.minTerm !== o.minTerm || n.maxTerm !== o.maxTerm) out.push(`Term ${o.minTerm}–${o.maxTerm} → ${n.minTerm}–${n.maxTerm} months.`);
     if (JSON.stringify(n.questions) !== JSON.stringify(o.questions)) out.push("Also changes the questions.");
+    if (JSON.stringify(n.info) !== JSON.stringify(o.info)) out.push("Also changes the info page.");
   }
   return out;
 }
