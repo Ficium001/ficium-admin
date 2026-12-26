@@ -18,6 +18,8 @@ export type RegisterDeps = {
 export const registerDeps: RegisterDeps = { requireStaff: requireStaffIdentity, withAdmin };
 
 export type DbCall = { sql: string; params: unknown[] };
+/** What to do in the database, or what to tell the person instead. */
+export class Refused extends Error { constructor(public status: number, message: string) { super(message); } }
 
 /** One register endpoint. `name` is used in logs ("incidents error ..."); `notReady` and
  *  `failed` are the messages for a database without the migration and for any other error. */
@@ -26,7 +28,12 @@ export function makeRegisterHandler<V>(opts: {
   notReady: string;
   failed: string;
   view: (q: Q) => Promise<V>;
-  parse: (b: Record<string, unknown>) => DbCall | string;
+  /** The call to make, a few steps in one transaction, or the one line that says what to fix. */
+  parse: (b: Record<string, unknown>) => DbCall | ((q: Q) => Promise<unknown>) | string;
+  /** A GET that is not the view, chosen by its query. */
+  read?: (query: NonNullable<Req["query"]>) => ((q: Q) => Promise<unknown>) | null;
+  /** After the transaction: send what was decided, and add what another service knows. */
+  finish?: (v: V, changed: boolean) => Promise<V>;
 }) {
   return function makeHandler(deps: RegisterDeps) {
     return async function handler(req: Req, res: Res) {
@@ -40,7 +47,12 @@ export function makeRegisterHandler<V>(opts: {
       }
       const meta = requestMeta(req.headers);
       try {
-        if (req.method === "GET") return res.status(200).json(await deps.withAdmin(staff, meta, opts.view));
+        const finish = opts.finish ?? (async (v: V) => v);
+        if (req.method === "GET") {
+          const read = opts.read?.(req.query ?? {});
+          if (read) return res.status(200).json(await deps.withAdmin(staff, meta, read));
+          return res.status(200).json(await finish(await deps.withAdmin(staff, meta, opts.view), false));
+        }
         if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return res.status(405).json({ error: "Method not allowed" }); }
         let b: Record<string, unknown>;
         try {
@@ -50,8 +62,13 @@ export function makeRegisterHandler<V>(opts: {
         }
         const call = opts.parse(b);
         if (typeof call === "string") return res.status(400).json({ error: call });
-        return res.status(200).json(await deps.withAdmin(staff, meta, async (q) => { await q(call.sql, call.params); return opts.view(q); }));
+        const v = await deps.withAdmin(staff, meta, async (q) => {
+          await (typeof call === "function" ? call(q) : q(call.sql, call.params));
+          return opts.view(q);
+        });
+        return res.status(200).json(await finish(v, true));
       } catch (e: any) {
+        if (e instanceof Refused) return res.status(e.status).json({ error: e.message });
         const m = dbError(e);
         if (m) return res.status(m.status).json({ error: m.error });
         if (e?.code === "42883") return res.status(503).json({ error: opts.notReady });

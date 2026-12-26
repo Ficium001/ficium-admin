@@ -3,15 +3,19 @@
  * feedback from a borrower, with deadlines from Ficium's own targets, an owner and a timeline.
  * Complaints are decided by compliance (upheld or not, with redress) and feed the complaints
  * register a bank's risk review will ask for.
+ *
+ * Requests clients send from the app wait under "From the app" until somebody takes one: it is then a case like any
+ * other, and what is written to the client from here shows in the app.
  */
 import { useEffect, useState } from "react";
 import List, { optionsFrom } from "../ui/List";
 import Page, { Facts, Pending, useTab } from "../ui/Page";
-import { load, openCase, act, saveTarget, type Action, type Case, type Category, type Channel, type Kind, type NewCase, type Target, type Upheld, type View } from "./api";
+import { DocumentForm, DocumentRequests, DOC_TYPE } from "./documents";
+import { load, openCase, act, saveTarget, take, reply, fresh, type HelpRequest, type Action, type Case, type Category, type Channel, type Kind, type NewCase, type Target, type Upheld, type View } from "./api";
 
 const KIND: Record<Kind, string> = { complaint: "Complaint", problem: "Problem", question: "Question", feedback: "Feedback" };
 const CATEGORY: Record<Category, string> = {
-  kyc: "Identity checks", request: "Their request", bids: "Bids", deal: "Deal after acceptance", account: "Account and sign-in",
+  kyc: "Identity checks", request: "Their request", bids: "Bids", deal: "Deal after acceptance", document: "A document sent by mistake", account: "Account and sign-in",
   app: "The app", fees: "Fees", privacy: "Privacy", conduct: "A bank's or staff conduct", other: "Other",
 };
 const CHANNEL: Record<Channel, string> = { email: "Email", app: "In the app", phone: "Phone", letter: "Letter", in_person: "In person", social: "Social media", other: "Other" };
@@ -65,11 +69,11 @@ export function CasesView({ view, onChange, initiallyOpen = null, tab: asked }: 
   const answered = tab === "answered";
   const list = answered ? view.closed : view.open;
   return (
-    <Page id="cases" tab={tab} counts={{ open: view.open.length }}
+    <Page id="cases" tab={tab} counts={{ new: fresh(view).length, open: view.open.length }}
       actions={view.can_manage && !adding && <button type="button" className="primary" onClick={() => setAdding(true)}>Open a case</button>}>
       {adding && <OpenForm now={view.now} onCancel={() => setAdding(false)}
         onSave={async (n) => { const v = await openCase(n); onChange(v); setAdding(false); setOpenId(v.open.find((c) => c.subject === n.subject.trim())?.id ?? null); }} />}
-      {tab === "register" ? <RegisterTab reg={view.complaints_12m} /> : tab === "targets" ? <TargetsTab view={view} onChange={onChange} /> : <>
+      {tab === "new" ? <FromApp view={view} onChange={onChange} onTaken={(id) => { setOpenId(id); window.location.hash = "#cases/open"; }} /> : tab === "register" ? <RegisterTab reg={view.complaints_12m} /> : tab === "targets" ? <TargetsTab view={view} onChange={onChange} /> : <>
         {!answered && view.open.length > 0 && <p className={`status ${top.tone}`} role={top.tone === "danger" ? "alert" : "status"}><strong>{top.text}</strong></p>}
         <List key={tab} id={`cases-${tab}`} label={answered ? "Answered cases" : "Open cases"} items={list} rowKey={(c) => c.id} open={openId}
           empty={answered ? "No case has been answered yet." : "No open cases. Log each one the day it arrives, so the deadline starts from the right date."}
@@ -90,6 +94,58 @@ export function CasesView({ view, onChange, initiallyOpen = null, tab: asked }: 
           expand={(c) => <CaseBody c={c} view={view} onChange={onChange} />} />
       </>}
     </Page>
+  );
+}
+
+const ASKED: Record<string, string> = { document: "Wrong document sent", problem: "Problem", question: "Question", complaint: "Complaint" };
+
+type Taking = { view: View; onChange: (v: View) => void; onTaken: (caseId: string) => void };
+
+function FromApp({ view, onChange, onTaken }: Taking) {
+  if (view.from_app === null) return <p className="status warn" role="alert"><strong>The borrower app did not answer, so new requests can't be shown. The cases already open are on the next tab. Try again shortly.</strong></p>;
+  const list = fresh(view);
+  return (
+    <List id="cases-new" label="Requests from the app" items={list} rowKey={(r) => r.id} empty="No new requests. Clients write from Help in the app."
+      search={(r) => [r.ref, r.name, r.contact, ...r.messages.map((m) => m.body)].join(" ")} searchHint="Search by person, reference or words"
+      columns={[
+        { key: "what", label: "Request", sort: (r) => r.kind, cell: (r) => <><strong>{ASKED[r.kind] ?? r.kind}</strong><span className="sub">{r.ref}{r.document ? `, ${r.document.file_name}` : ""}</span></> },
+        { key: "who", label: "From", sort: (r) => r.name, cell: (r) => r.name },
+        { key: "when", label: "Sent", sort: (r) => r.created_at, cell: (r) => when(r.created_at) },
+      ]}
+      expand={(r) => <NewRequest r={r} view={view} onChange={onChange} onTaken={onTaken} />} />
+  );
+}
+
+function NewRequest({ r, view, onChange, onTaken }: Taking & { r: HelpRequest }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <div className="stack">
+      <Conversation r={r} />
+      <Facts rows={[["Contact", r.contact], ["Borrower", <a href={`#clients/${r.client_id}`}>Open the borrower</a>]]} />
+      {err && <p className="err" role="alert">{err}</p>}
+      {view.can_manage && <>
+        <p className="hint">Taking it opens a case in your name and tells the client that someone is looking at it, and by when we answer.</p>
+        <div className="actions left"><button type="button" className="primary" disabled={busy} onClick={async () => {
+          setBusy(true); setErr("");
+          try { const v = await take(r); const c = v.open.find((x) => x.app_request_id === r.id); onChange(v); if (c) onTaken(c.id); }
+          catch (e) { setErr((e as Error).message); setBusy(false); }
+        }}>{busy ? "Taking…" : "Take this one"}</button></div>
+      </>}
+    </div>
+  );
+}
+
+/** What the client wrote and was told, as the app has it. */
+function Conversation({ r }: { r: HelpRequest }) {
+  const d = r.document;
+  return (
+    <>
+      {d && <p>About <strong>{d.file_name}</strong> <span className="muted">({DOC_TYPE[d.doc_type as keyof typeof DOC_TYPE] ?? d.doc_type}{d.doc_date ? `, ${day(d.doc_date)}` : ""}{d.unlocked_until ? `, unlocked until ${when(d.unlocked_until)}` : ", locked"})</span></p>}
+      <ol className="timeline" aria-label="What the client wrote and was told">
+        {r.messages.map((m, n) => <li key={n}><time>{when(m.at)}</time> <span className="muted">{m.from_client ? r.name : "Ficium"}</span><br /><span style={{ whiteSpace: "pre-wrap" }}>{m.body}</span></li>)}
+      </ol>
+    </>
   );
 }
 
@@ -127,13 +183,18 @@ function TargetsTab({ view, onChange }: { view: View; onChange: (v: View) => voi
 }
 
 function CaseBody({ c, view, onChange }: { c: Case; view: View; onChange: (v: View) => void }) {
+  const asked = c.app_request_id ? view.from_app?.find((r) => r.id === c.app_request_id) : undefined;
   return (
     <div className="stack">
-      <p>{c.detail}</p>
+      {asked?.status === "withdrawn" && !c.resolved_at && <p className="status warn" role="status"><strong>The client withdrew this in the app. Mark it withdrawn.</strong></p>}
+      {asked && asked.messages.at(-1)?.from_client && asked.messages.length > 1 && !c.resolved_at && asked.status !== "withdrawn" && <p className="status warn" role="status"><strong>The client has replied.</strong></p>}
+      {asked ? <Conversation r={asked} /> : <p>{c.detail}</p>}
+      {c.app_request_id && view.from_app === null && <p className="hint">The borrower app did not answer: only the first message shows.</p>}
+      <DocumentRequests list={c.documents} />
       <Facts rows={[["Contact", c.contact], ["Borrower", c.client_id ? <a href={`#clients/${c.client_id}`}>Open the borrower</a> : null],
         ["Acknowledge by", `${when(c.ack_due_at)}${c.acknowledged_at ? ` (done ${when(c.acknowledged_at)})` : ""}`], ["Answer by", day(c.resolve_due_on)],
         ["Answer", c.outcome], ["Put right", c.redress], ["Referred to", c.referred_to ? `${c.referred_to}, ${when(c.referred_at)}` : null]]} />
-      <ol className="timeline" aria-label="What was done">
+      <ol className="timeline" aria-label={c.app_request_id ? "What was done here (the client does not see this list)" : "What was done"}>
         {c.events.map((e, n) => <li key={n}><time>{when(e.at)}</time> <span className="muted">{e.by}</span><br />{e.text}</li>)}
       </ol>
       {view.can_manage && <Actions c={c} view={view} onChange={onChange} />}
@@ -141,11 +202,11 @@ function CaseBody({ c, view, onChange }: { c: Case; view: View; onChange: (v: Vi
   );
 }
 
-type Form = { label: string; text: string; min: number; decide?: boolean; at?: boolean; grave?: boolean; submit: string };
+type Form = { label: string; text: string; min: number; /** Case from the app: the client reads it. */ told?: string; decide?: boolean; at?: boolean; grave?: boolean; submit: string };
 const FORMS: Partial<Record<Action, Form>> = {
   note: { label: "Add a note", text: "Note", min: 1, submit: "Add note" },
   acknowledge: { label: "Acknowledge", text: "How it was acknowledged, and what the person was told", min: 5, submit: "Acknowledge" },
-  resolve: { label: "Answer", text: "The answer given", min: 10, decide: true, submit: "Record the answer" },
+  resolve: { label: "Answer", text: "The answer given", told: "The answer. The client reads this in the app, word for word", min: 10, decide: true, submit: "Record the answer" },
   withdraw: { label: "Withdrawn", text: "How the person withdrew it", min: 10, submit: "Mark withdrawn" },
   reopen: { label: "Reopen", text: "Why it is reopened", min: 10, submit: "Reopen" },
   referred: { label: "Referred onwards", text: "To whom (a regulator, an ombudsman, a court)", min: 3, at: true, submit: "Record the referral" },
@@ -161,6 +222,16 @@ function Actions({ c, view, onChange }: { c: Case; view: View; onChange: (v: Vie
   const [err, setErr] = useState("");
   const closed = c.resolved_at !== null;
   const complaint = c.kind === "complaint";
+  const inApp = c.app_request_id !== null;
+  const [writing, setWriting] = useState(false);
+  const [needsClient, setNeedsClient] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const send = async () => {
+    setBusy(true); setErr("");
+    try { onChange(await reply(c, text.trim(), needsClient)); setWriting(false); setText(""); setNeedsClient(false); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  if (fixing) return <DocumentForm c={c} view={view} onChange={onChange} onCancel={() => setFixing(false)} />;
   const canDecide = !complaint || view.can_resolve_complaint;
   const run = async (a: Action, input: Record<string, string> = {}) => {
     setBusy(true); setErr("");
@@ -173,20 +244,33 @@ function Actions({ c, view, onChange }: { c: Case; view: View; onChange: (v: Vie
   const btn = (a: Action, label: string, show = true) => show && <button key={a} type="button" className="ghost" disabled={busy} onClick={() => choose(a)}>{label}</button>;
   return (
     <div className="stack">
-      {!f && <div className="actions left">
+      {!f && !writing && <div className="actions left">
+        {inApp && !closed && <button type="button" className="primary" disabled={busy} onClick={() => { setErr(""); setText(""); setWriting(true); }}>Write to the client…</button>}
+        {!closed && c.client_id && view.can_request_document && <button type="button" className="ghost" disabled={busy} onClick={() => setFixing(true)}>Unlock or correct a document…</button>}
         {btn("acknowledge", "Acknowledge…", !closed && !c.acknowledged_at)}
         {btn("resolve", "Record the answer…", !closed && canDecide)}
-        {btn("note", "Add a note")}
+        {btn("note", inApp ? "Add a note (staff only)" : "Add a note")}
         {btn("take", "Take it over", !closed && !c.mine)}
         {btn("withdraw", "Withdrawn…", !closed)}
         {btn("reopen", "Reopen…", closed)}
         {btn("referred", "Referred onwards…", complaint && !c.referred_to)}
       </div>}
       {!f && !closed && complaint && !view.can_resolve_complaint && <p className="hint">Only compliance can decide a complaint.</p>}
+      {writing && (
+        <div className="confirm">
+          <label htmlFor={`cw-${c.id}`}>Message to the client. They read it in the app, word for word</label>
+          <textarea id={`cw-${c.id}`} rows={4} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
+          <label className="check"><input type="checkbox" checked={needsClient} onChange={(e) => setNeedsClient(e.target.checked)} /> We need an answer from them</label>
+          <div className="actions">
+            <button type="button" className="ghost" disabled={busy} onClick={() => setWriting(false)}>Cancel</button>
+            <button type="button" className="primary" disabled={busy || text.trim().length < 5} onClick={send}>{busy ? "Sending…" : "Send"}</button>
+          </div>
+        </div>
+      )}
       {f && action && (
         <div className={`confirm ${f.grave ? "grave" : ""}`}>
           <p className="consequence">{f.label}</p>
-          <label htmlFor={`ct-${c.id}`}>{f.text}</label>
+          <label htmlFor={`ct-${c.id}`}>{inApp && f.told ? f.told : f.text}</label>
           <textarea id={`ct-${c.id}`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           {f.decide && complaint && <div className="two">
             <div className="fld"><label htmlFor={`up-${c.id}`}>Decision</label>
