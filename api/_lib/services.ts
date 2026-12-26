@@ -22,6 +22,7 @@
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
 import { isAllowedServiceUrl, runsOn } from "./service-url.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { bankEnv, ownBanks } from "./bank-apis.js";
 import { portalApi, bearer, PortalApiError, type PortalCall } from "./portal-api.js";
 import { currentSite, type Site } from "./site.js";
 import { appEndpointProblem } from "./app-endpoint.js";
@@ -436,7 +437,12 @@ export const PROBES: Record<string, (c: ProbeContext) => Promise<Pick<Result, "s
     }
     if (r.body?.status !== "ok") return { status: "down", ms: r.ms, detail: "Answered, but did not report itself healthy." };
     const v = typeof r.body?.version === "string" ? ` Version ${r.body.version}.` : "";
-    return rate(r.ms, `Running.${v}`);
+    // Banks with their own copy: one that is down is that bank's portal being down.
+    const banks = ownBanks(c.env);
+    const copies = await Promise.all(banks.map((b) => getJson(`${originOf(bankEnv(b, c.env).PORTAL_API_URL)}/health`, c.fetchImpl)));
+    const down = banks.filter((_, i) => !copies[i].ok || copies[i].body?.status !== "ok");
+    if (down.length) return { status: "down", ms: r.ms, detail: `The shared one runs.${v} Not answering: ${down.join(", ")}.` };
+    return rate(Math.max(r.ms, ...copies.map((x) => x.ms)), `Running.${v}${banks.length ? ` Own copies running: ${banks.join(", ")}.` : ""}`);
   },
 
   portal_channel: async (c) => {
