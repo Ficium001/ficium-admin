@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
 import { COLORS, ICON_NAMES, PRODUCT_TYPES, needsApproval, productProblems,
-  type CatalogProduct, type CatalogQuestion, type CatalogQuiz, type QuestionType } from "./schema";
+  type CatalogProduct, type CatalogQuestion, type CatalogQuiz, type ProductPage, type QuestionType } from "./schema";
+import { LinesBox } from "./ListBox";
 import { QuestionCard, QUESTION_TYPE_OPTIONS, blankQuestion } from "./QuestionCard";
 import { saveProduct, deleteProduct, type ProductRow, type State } from "./api";
 
@@ -29,6 +30,15 @@ function blankProduct(): CatalogProduct {
   };
 }
 
+/** Today in Mauritius, as a date box wants it. */
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Indian/Mauritius" });
+
+/** An info page with nothing written on it is no page: a product that is off can wait for one. */
+const withoutBlankPage = (p: CatalogProduct): CatalogProduct => {
+  const i = p.info;
+  return i && !i.about.trim() && ![i.who, i.rules, i.papers, i.watch].some((l) => l.length) ? { ...p, info: undefined } : p;
+};
+
 /** Every field name a saved product already sends to banks. */
 function savedKeys(p: CatalogProduct | null): Set<string> {
   const out = new Set<string>();
@@ -52,12 +62,15 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
   const locked = useMemo(() => savedKeys(original), [original]);
 
   const others = state.products.map((r) => r.doc);
-  const problems = productProblems(p, others, state.quiz.doc as CatalogQuiz);
-  const approval = needsApproval(original, p);
+  const doc = withoutBlankPage(p);
+  const problems = productProblems(doc, others, state.quiz.doc as CatalogQuiz);
+  const approval = needsApproval(original, doc);
   const isNew = !row;
   const set = (patch: Partial<CatalogProduct>) => setP((x) => ({ ...x, ...patch }));
   const num = (k: keyof CatalogProduct) => (e: React.ChangeEvent<HTMLInputElement>) =>
     set({ [k]: e.target.value === "" ? 0 : Math.round(Number(e.target.value)) } as Partial<CatalogProduct>);
+  const page: ProductPage = p.info ?? { about: "", who: [], rules: [], papers: [], watch: [], checkedOn: today() };
+  const setPage = (patch: Partial<ProductPage>) => set({ info: { ...page, ...patch } });
   const setQ = (i: number, q: CatalogQuestion) => set({ questions: p.questions.map((x, j) => j === i ? q : x) });
   const moveQ = (i: number, d: -1 | 1) => {
     const qs = [...p.questions]; const [q] = qs.splice(i, 1); qs.splice(i + d, 0, q!); set({ questions: qs });
@@ -99,6 +112,25 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         </div>
         <label className="check"><input type="checkbox" checked={p.active} onChange={(e) => set({ active: e.target.checked })} />
           Offered to borrowers</label>
+        <label className="check"><input type="checkbox" checked={p.home ?? false} onChange={(e) => set({ home: e.target.checked })} />
+          Has a tile on Home, while it is offered</label>
+
+        <h2>Info page</h2>
+        <p className="hint">Clients read this before the first question. No rates and no returns: only a bank's offer has one.</p>
+        <div className="fld"><label htmlFor="p-about">What it is</label>
+          <textarea id="p-about" rows={3} maxLength={400} value={page.about} onChange={(e) => setPage({ about: e.target.value })} /></div>
+        <LinesBox id="p-who" label="Who can ask, one per line" value={page.who} onChange={(who) => setPage({ who })} />
+        <LinesBox id="p-rules" label="Main rules, one per line" value={page.rules} onChange={(rules) => setPage({ rules })} />
+        <LinesBox id="p-papers" label="Papers to have ready, one per line" value={page.papers} onChange={(papers) => setPage({ papers })} />
+        <LinesBox id="p-watch" label="Before you decide, one per line" value={page.watch} onChange={(watch) => setPage({ watch })} />
+        <div className="two">
+          <div className="fld"><label htmlFor="p-source">Source of the rules (optional)</label>
+            <input id="p-source" maxLength={80} placeholder="Bank of Mauritius" value={page.source ?? ""} onChange={(e) => setPage({ source: e.target.value || undefined })} />
+            <span className="hint">Clients see: "Source: Bank of Mauritius".</span></div>
+          <div className="fld"><label htmlFor="p-checked">Last checked on</label>
+            <input id="p-checked" type="date" max={today()} value={page.checkedOn} onChange={(e) => setPage({ checkedOn: e.target.value })} />
+            <span className="hint">Change it only after checking the rules again.</span></div>
+        </div>
 
         <h2>Limits</h2>
         <div className="two">
@@ -148,7 +180,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           </select></div>
 
         <h2>Preview</h2>
-        <Preview p={p} />
+        <Preview p={doc} />
 
         {problems.length > 0 && (
           <div className="confirm grave" role="alert">
@@ -168,7 +200,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           {row && !confirmDelete && <button className="ghost destructive-ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete product</button>}
           <button className="ghost" onClick={onCancel} disabled={busy}>Cancel</button>
           <button className="primary" disabled={busy || problems.length > 0 || reason.trim().length < MIN_REASON}
-            onClick={() => run(() => saveProduct(p, row?.version ?? 0, reason.trim(), approval))}>
+            onClick={() => run(() => saveProduct(doc, row?.version ?? 0, reason.trim(), approval))}>
             {busy ? "Saving…" : approval ? "Ask for approval" : "Save"}
           </button>
         </div>
@@ -193,6 +225,8 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
 function Preview({ p }: { p: CatalogProduct }) {
   return (
     <ol className="timeline" aria-label="What the borrower sees">
+      <li><p><strong>Info page</strong></p>
+        <p className="muted">{p.info ? <>{p.info.about} Then who can ask, the main rules, the papers to have ready and what to know first.</> : "Not written yet."}</p></li>
       {p.questions.map((q, i) => (
         <li key={i}>
           <p><strong>{q.question}</strong>{q.subtext && <span className="muted"> — {q.subtext}</span>}</p>

@@ -1,4 +1,4 @@
--- Exercises 0022_product_catalog: checks on products and the quiz, what applies at once and what
+-- Exercises 0022_product_catalog and 0028_product_info: checks on products, their info pages and the quiz, what applies at once and what
 -- takes a second admin, publishing to the outbox, delete and reorder rules, who may do what.
 --
 -- Run against a SCRATCH app_admin database only (it creates admins). From db/admin-db:
@@ -31,21 +31,21 @@ BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r0', NULL, 't') IS N
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r0', NULL, 't') IS NOT NULL; COMMIT;
 BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS NOT NULL; COMMIT;
 
--- 1. The seed: the 14 products the app had in code, and the quiz.
+-- 1. The 14 products the app had in code, the three of 0028, and the quiz.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
-SELECT jsonb_array_length(api.catalog_view()->'products') = 14;
+SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT (api.catalog_view()->'quiz'->'doc'->>'enabled')::boolean;
-SELECT (api.catalog_view()->>'published_version')::int = 0;
+SELECT (api.catalog_view()->>'published_version')::int = 1;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
 COMMIT;
 
 -- 2. Rewording a question on a product on offer applies at once and is published.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r2', NULL, 't') IS NOT NULL;
-SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{questions,2,question}', '"Over how many months will you repay?"'), 1, 'clearer wording for the term'))->>'version' = '2';
+SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{questions,2,question}', '"Over how many months will you repay?"'), 2, 'clearer wording for the term'))->>'version' = '3';
 RESET ROLE;
 SELECT (SELECT payload->'doc'->'products' FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1)
        @> '[{"code":"leasing","questions":[{},{},{"question":"Over how many months will you repay?"}]}]';
-SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 1;
+SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 2;
 SET ROLE :api_role;
 COMMIT;
 
@@ -56,24 +56,48 @@ SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasin
 SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"exampleRatePct": "9"}'), 'example rate must be');
 SET ROLE :api_role;
 
+-- 2c. The info page (0028): every product has one, one on offer can't lose it, and what is wrong with it is said.
+RESET ROLE;
+SELECT bool_and(doc ? 'info') FROM catalog.product;
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb - 'info'), 'write its info page before offering it');
+SELECT catalog._check_product((:'leasing'::jsonb - 'info') || '{"active": false}')::text = '';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', jsonb_set(:'leasing'::jsonb, '{info,rules}', '[]')), 'rules must be 1 to 8 lines');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', jsonb_set(:'leasing'::jsonb, '{info,who}', '["  "]')), 'who must be 1 to 6 lines');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', jsonb_set(:'leasing'::jsonb, '{info,papers,0}', to_jsonb(repeat('x', 121)))), 'papers must be 1 to 10 lines');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb #- '{info,about}'), 'about is required');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb #- '{info,checkedOn}'), 'which day it was checked');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', jsonb_set(:'leasing'::jsonb, '{info,checkedOn}', '"2026-02-30"')), 'is not a day');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"home": "yes"}'), 'yes or no');
+
+-- 2d. Renovation and Education are personal loans with the same limits; Savings Account waits for a second admin.
+SELECT count(*) = 2 FROM catalog.product n, catalog.product p
+ WHERE p.code = 'personal_loan' AND n.code IN ('renovation_loan', 'education_loan')
+   AND (SELECT bool_and(n.doc->k = p.doc->k) FROM unnest('{productType,active,minAmount,maxAmount,minTerm,maxTerm}'::text[]) k);
+SELECT NOT (doc->>'active')::boolean AS off, jsonb_set(doc, '{active}', 'true') AS savings FROM catalog.product WHERE code = 'savings_account' \gset
+SELECT :'off'::boolean;
+SET ROLE :api_role;
+BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r2d', NULL, 't') IS NOT NULL;
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('savings_account', %L, 1, 'offer savings accounts')$$, :'savings'), 'needs a second admin');
+COMMIT;
+
 -- 3. Widening the limits of a product on offer takes a second admin.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r3', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('leasing', %L, 2, 'bigger car loans please')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('leasing', %L, 3, 'bigger car loans please')$$,
   jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000')), 'needs a second admin');
-SELECT (api.catalog_change_request('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000'), 2, 'bigger car loans please'))->>'id' AS req \gset
+SELECT (api.catalog_change_request('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000'), 3, 'bigger car loans please'))->>'id' AS req \gset
 SELECT pg_temp.expect_error(format($$SELECT api.catalog_change_approve(%L, 1, NULL)$$, :'req'), 'your own request');
 COMMIT;
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r4', NULL, 't') IS NOT NULL;
 SELECT (api.catalog_change_approve(:'req', 1, 'checked with the bank panel'))->>'status' = 'approved';
 SELECT (SELECT (p->'doc'->>'maxAmount')::numeric FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') = 8000000;
-SELECT (api.catalog_view()->>'published_version')::int = 2;
+SELECT (api.catalog_view()->>'published_version')::int = 3;
 COMMIT;
 
 -- 4. Narrowing applies at once.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r5', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
-SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '6000000'), 3, 'back to a safer cap'))->>'version' = '4';
+SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '6000000'), 4, 'back to a safer cap'))->>'version' = '5';
 COMMIT;
 
 -- 5. A new product: built switched off at once, switched on by a second admin.
@@ -92,27 +116,27 @@ COMMIT;
 -- 6. What is refused.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r8', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'personal_loan') AS pl \gset
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'odd limits here')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'odd limits here')$$,
   jsonb_set(:'pl'::jsonb, '{minAmount}', '3000000')), 'minimum amount is above the maximum');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'ask purpose twice')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'ask purpose twice')$$,
   jsonb_set(:'pl'::jsonb, '{questions}', (:'pl'::jsonb->'questions') || (:'pl'::jsonb->'questions'->2))), 'asked twice');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'make it a mortgage')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'make it a mortgage')$$,
   jsonb_set(:'pl'::jsonb, '{productType}', '"mortgage"')), 'product type cannot change');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'unknown product type')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'unknown product type')$$,
   jsonb_set(:'pl'::jsonb, '{productType}', '"crypto"')), 'unknown product type');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'steal a link word')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'steal a link word')$$,
   jsonb_set(:'pl'::jsonb, '{aliases}', '["vehicle"]')), 'used by two products');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'no questions at all')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'no questions at all')$$,
   jsonb_set(:'pl'::jsonb, '{questions}', '[]')), '1 to 30 questions');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'select without options')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'select without options')$$,
   jsonb_set(:'pl'::jsonb, '{questions,3,options}', '["only one"]')), 'options must be');
 COMMIT;
 
 -- 7. Delete: not while the quiz recommends it; otherwise yes. Reorder: every product once.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r9', NULL, 't') IS NOT NULL;
-SELECT pg_temp.expect_error($$SELECT api.catalog_delete_product('equities', 1, 'shares are going away')$$, 'quiz recommends');
-SELECT (api.catalog_delete_product('overdraft', 1, 'not offered any more'))->>'deleted' = 'overdraft';
-SELECT jsonb_array_length(api.catalog_view()->'products') = 14;
+SELECT pg_temp.expect_error($$SELECT api.catalog_delete_product('equities', 2, 'shares are going away')$$, 'quiz recommends');
+SELECT (api.catalog_delete_product('overdraft', 2, 'not offered any more'))->>'deleted' = 'overdraft';
+SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT pg_temp.expect_error($$SELECT api.catalog_reorder(ARRAY['leasing'], 'only one product listed')$$, 'every product once');
 SELECT (SELECT array_agg(p->>'code' ORDER BY p->>'code' DESC) FROM jsonb_array_elements(api.catalog_view()->'products') p) AS rev \gset
 SELECT (api.catalog_reorder(:'rev'::text[], 'alphabetical order, reversed'))->'order'->>0 = (:'rev'::text[])[1];
@@ -130,14 +154,14 @@ COMMIT;
 
 -- 9. Switching everything off is refused; operations can read, not change.
 BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r11', NULL, 't') IS NOT NULL;
-SELECT jsonb_array_length(api.catalog_view()->'products') = 14;
+SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT NOT (api.catalog_view()->'can'->>'change')::boolean;
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 1, 'operations edit')$$, :'pl'), 'permission denied');
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'operations edit')$$, :'pl'), 'permission denied');
 COMMIT;
 
 -- 10. The backend role has no table access; the audit chain verifies.
 SELECT pg_temp.expect_error($$UPDATE catalog.product SET sort = 0$$, 'permission denied');
 SELECT pg_temp.expect_error($$SELECT * FROM catalog.change_request$$, 'permission denied');
 RESET ROLE;
-SELECT count(*) = 14 FROM catalog.product;
+SELECT count(*) = 17 FROM catalog.product;
 SELECT (audit.verify_chain(1)).ok;

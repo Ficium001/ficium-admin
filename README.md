@@ -107,6 +107,30 @@ the admin-DB transaction stays open across the portal call; if the portal refuse
 unreachable, it rolls back and nothing is recorded as done anywhere. Commands are idempotent by
 `command_id`, so a retry never applies twice.
 
+### Products and their info pages
+
+App site, **Products**. The catalogue the borrower app reads: every product, its limits, questions, info page and whether
+it has a tile on Home. Saved changes reach the app within a minute. Switching a product on or widening its limits takes a
+second admin; the rest applies at once.
+
+A client reads the info page before the first question and before the ID check: what the product is, who can ask, the main
+rules, the papers to have ready and what to know first. **No rates and no returns**: only a bank's offer has one. A product
+can't be offered without its page (admin DB, `0028_product_info`). *Last checked on* is the day somebody last compared the
+rules with their source, and clients see both. Where the rules come from:
+
+| Rule | Source |
+|---|---|
+| Home loans: repayments up to half of gross pay | [Guideline on debt-to-income, 17 Jun 2021](https://www.bom.mu/sites/default/files/guideline_on_computation_of_debt-to-income_ratio_for_residential_property_loans_17_06_2021_0.pdf) |
+| Home loans: up to 100% of the value, 80% if self-employed or on contract | [Additional macroprudential measures, 29 Jun 2022](https://www.bom.mu/sites/default/files/additional_macroprudential_measures_for_the_banking_sector_29.06.2022.pdf) |
+| Banks must check the MCIB before they lend | [About the MCIB](https://bom.mu/sites/default/files/about_the_mcib_6.pdf) |
+| Deposits insured up to Rs 300,000 a person, a bank, for residents | [Deposit Insurance Scheme](https://www.bom.mu/mauritius-deposit-insurance-scheme) |
+| Shares: a CDS account through a licensed stockbroker | [Stock Exchange of Mauritius](https://stockexchangeofmauritius.com/education-investor-services/investor-education/trade-on-sem-in-2-steps) |
+| Papers to have ready | The standard deal stages: `ficium-portal-api`, `db/reference/reference.sql` |
+| Home loan example rate, 6.15 | [Bulletin, July 2026](https://www.bom.mu/sites/default/files/pdf/Research_and_Publications/Monthly_Statistical_Bulletin/msb_july_2026.pdf), table 17c: 5.88 in June, plus the [Key Rate rise](https://www.bom.mu/media/media-releases/key-rate-raised-25-basis-points-500-cent-annum) of 0.25 in November |
+
+The other lines are general practice, worded with "usually" where banks differ. The app has the same catalogue built in, for
+when it can't read this one (`ficium`, `requests/catalog/defaults.ts`).
+
 ### Complaints and cases
 
 App site, under **Customers**. Every complaint, problem, question or piece of feedback from a borrower is a
