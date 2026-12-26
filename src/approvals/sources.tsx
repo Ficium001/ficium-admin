@@ -24,6 +24,8 @@ import * as settings from "../settings/api";
 import { show } from "../settings/show";
 import * as catalog from "../catalog/api";
 import { describe as describeProduct } from "../catalog/describe";
+import * as cases from "../cases/api";
+import { documentSays } from "../cases/documents";
 import * as releases from "../releases/api";
 import { NAME as PLATFORM, impact, raises, termsRows } from "../releases/terms";
 
@@ -119,6 +121,12 @@ const APP: Source[] = [
   { area: "Products", load: async () => { const v = await catalog.load(); return pendingOnly(v.requests).map((r): Approval => ({
       ...asked(r, v.can.approve), area: "Products", page: "products/list", title: r.new_doc.label,
       body: <ul className="bullets">{describeProduct(r).map((d) => <li key={d}>{d}</li>)}</ul>, ...decider(catalog.decide, r),
+    })); } },
+  { area: "Client documents", load: async () => { const v = await cases.load(); return v.waiting_documents.map((r): Approval => ({
+      ...asked(r, v.can_approve_document), area: "Client documents", page: "cases/open", title: documentSays(r),
+      body: <p>{r.case_ref}: <a href={`#clients/${r.client_id}`}>open the borrower</a></p>,
+      consequence: r.action === "unlock" ? "The client can send the bank another file in its place, unless the bank has verified it. The old file is kept, here and at the bank." : "Only our record changes. The file, and what the bank has, stay as they are.",
+      approveLabel: r.action === "unlock" ? "Approve: unlock it" : "Approve: correct it", ...decider(cases.decideDocument, r),
     })); } },
   { area: "App releases", load: async () => { const v = await releases.load(); return pendingOnly(v.requests).map((r): Approval => ({
       ...asked(r, v.can_approve), area: "App releases", page: "releases/versions", title: `Version policy: ${PLATFORM[r.platform]}`, grave: raises(r),

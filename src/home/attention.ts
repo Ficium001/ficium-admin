@@ -16,8 +16,8 @@ const some = (l: Attention[]) => l.filter((a) => a.n > 0);
 
 const APP: [string, () => Promise<Attention[]>][] = [
   ["KYC reviews", async () => [{ what: "Identity checks waiting for a decision", where: "KYC reviews", href: "#reviews/waiting", n: (await reviews.listCases()).cases.filter((r) => r.waiting && !r.decision).length }]],
-  ["Complaints and cases", async () => { const { open } = await cases.load(); const late = open.filter((c) => caseDue(c).pill === "danger").length;
-    return [{ what: "Cases past or at their deadline", where: "Complaints and cases", href: "#cases/open", n: late, tone: "danger" }, { what: "Other open cases", where: "Complaints and cases", href: "#cases/open", n: open.length - late }]; }],
+  ["Complaints and cases", async () => { const v = await cases.load(); const { open } = v; const late = open.filter((c) => caseDue(c).pill === "danger").length;
+    return [{ what: "New requests from the app", where: "Complaints and cases", href: "#cases/new", n: cases.fresh(v).length, tone: "warn" }, { what: "Cases past or at their deadline", where: "Complaints and cases", href: "#cases/open", n: late, tone: "danger" }, { what: "Other open cases", where: "Complaints and cases", href: "#cases/open", n: open.length - late }]; }],
   ["Data protection", async () => { const v = await privacy.load(); const late = v.open.filter((r) => requestDue(r).pill === "danger").length;
     return [{ what: "Data requests past or at their deadline", where: "Data protection", href: "#privacy/open", n: late, tone: "danger" }, { what: "Other open data requests", where: "Data protection", href: "#privacy/open", n: v.open.length - late }]; }],
 ];
