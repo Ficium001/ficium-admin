@@ -18,7 +18,7 @@ export type NewIncident = { title: string; severity: number; kind: Kind | ""; se
   started_at: string; detected_at: string; personal_data: boolean };
 export type ActInput = { text?: string; at?: string; number?: number; owner?: string; date?: string; follow_up?: string };
 
-// Shares the /api/audit function file (12-function limit on the Vercel plan); see api/_lib/incidents.ts.
+// Shares the /api/audit function file; see api/_lib/incidents.ts.
 async function call(init?: RequestInit): Promise<View> {
   const r = await apiFetch("/api/audit?module=incidents", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

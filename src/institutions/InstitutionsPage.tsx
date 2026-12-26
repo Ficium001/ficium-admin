@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { load, loadControls, ask, type View, type Institution, type Module, type Control } from "./api";
 import { bankHost, slugOk, suggestSlug } from "../shared/slug";
 import ChangeTable from "../shared/ChangeTable";
@@ -70,7 +70,7 @@ function Bank({ inst, view, tab, onDone }: { inst: Institution; view: View; tab:
       {tab === "overview" && <Overview inst={inst} catalog={view.catalog} busy={busy} onDone={onDone} />}
       {tab === "products" && <Products inst={inst} waiting={mine.some((r) => r.op === "institution.set_products")} onDone={onDone} />}
       {tab === "modules" && <Modules inst={inst} catalog={view.catalog} busy={busy} onDone={onDone} />}
-      {tab === "controls" && <Controls inst={inst} waiting={locks} onDone={onDone} />}
+      {tab === "controls" && <Controls key={inst.institution_id} inst={inst} waiting={locks} onDone={onDone} />}
     </Page>
   );
 }
@@ -244,13 +244,12 @@ function Ask({ kind, module, inst, catalog, onCancel, onDone }: { kind: Form; mo
  * be changed here. Each lock or unlock is four-eyes, like every change on this page.
  */
 function Controls({ inst, waiting, onDone }: { inst: Institution; waiting: Set<string>; onDone: () => void }) {
-  const [items, setItems] = useState<Control[] | null>(null);
-  const [err, setErr] = useState("");
+  const { data: items, error, reload } = useLoad<Control[]>(() => loadControls(inst.institution_id), [inst.institution_id]);
+  const [problem, setErr] = useState("");
+  const err = problem || error;
   const [form, setForm] = useState<{ c: Control; lock: boolean } | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const reload = () => loadControls(inst.institution_id).then((x) => { setItems(x); setErr(""); }).catch((e) => setErr(e.message));
-  useEffect(() => { reload(); }, [inst.institution_id]);
 
   const off = (items ?? []).filter((c) => !c.enabled).length;
   return (

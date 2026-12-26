@@ -13,12 +13,13 @@
  * This file also serves /api/audit?module=traffic (API traffic, both sites, _lib/api-traffic.ts),
  * /api/audit?module=services (service health, both sites, _lib/services.ts) and
  * /api/audit?module=credentials (keys and tokens, both sites, _lib/credentials.ts) and
- * /api/audit?module=incidents (incidents, both sites, _lib/incidents.ts): the Vercel plan allows 12
- * function files and this repo has 12. The handlers share nothing but the file.
+ * /api/audit?module=incidents (incidents, both sites, _lib/incidents.ts).
+ * The handlers share nothing but the file.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
-import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
+import { portalApi, bearer } from "./_lib/portal-api.js";
+import { PortalApiError, type PortalCall } from "./_lib/portal-call.js";
 import { currentSite } from "./_lib/site.js";
 import { makeHandler as makeTrafficHandler, live as liveTraffic } from "./_lib/api-traffic.js";
 import { makeHandler as makeServicesHandler, live as liveServices } from "./_lib/services.js";

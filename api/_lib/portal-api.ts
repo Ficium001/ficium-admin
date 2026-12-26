@@ -10,19 +10,14 @@
  */
 import { createHmac } from "node:crypto";
 import { acrossCopies } from "./bank-apis.js";
+import { PortalApiError, type PortalCall } from "./portal-call.js";
 import { isAllowedServiceUrl } from "./service-url.js";
 
 type Env = Record<string, string | undefined>;
 
-export class PortalApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
-}
-
 export function sign(raw: string, key: string, t: number = Math.floor(Date.now() / 1000)): string {
   return `t=${t},v1=${createHmac("sha256", key).update(`${t}.${raw}`).digest("hex")}`;
 }
-
-export type PortalCall = (path: "query" | "commands", body: Record<string, unknown>, actorToken: string) => Promise<any>;
 
 /** The portal, wherever each bank is kept: see bank-apis.ts. */
 export const portalApi = (env: Env = process.env, f: typeof fetch = fetch): PortalCall =>

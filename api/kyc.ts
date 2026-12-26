@@ -13,11 +13,11 @@
  * This file also serves /api/kyc?module=products (product catalogue, _lib/catalog.ts),
  * /api/kyc?module=releases (mobile app releases, _lib/releases.ts),
  * /api/kyc?module=marketplace (marketplace monitor, _lib/marketplace.ts) and
- * /api/kyc?module=settings (app settings, _lib/settings.ts): the Vercel plan allows 12
- * function files and this site has 12. The handlers share nothing but the file.
+ * /api/kyc?module=settings (app settings, _lib/settings.ts). The handlers share nothing but the file.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { kickDispatch } from "./_lib/kick.js";
 import { RULES, MIN_REASON } from "./_lib/checks.js";
 import { isUuid } from "./_lib/offers.js";
 import { onlyOn } from "./_lib/site.js";

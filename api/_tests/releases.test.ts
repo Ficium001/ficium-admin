@@ -14,7 +14,7 @@ const USAGE: AppUsage = { generated_at: "2026-11-16T08:00:00Z",
   versions: [{ platform: "android", app_version: "1.0.0", active_7d: 4, active_30d: 9 }],
   errors: [{ platform: "android", app_version: "1.0.0", fingerprint: "0123456789abcdef", kind: "error", message: "TypeError: x", location: "assets/a.js:1:2",
     route: "/requests/:id", borrowers_7d: 3, occurrences_7d: 7, last_seen_at: "2026-11-16T07:30:00Z" }] };
-const post = (b: Record<string, unknown>) => ({ method: "POST", headers: { "x-forwarded-for": "203.0.113.9", "x-vercel-id": "req-1" }, body: b });
+const post = (b: Record<string, unknown>) => ({ method: "POST", headers: { "x-forwarded-for": "203.0.113.9", "x-request-id": "req-1" }, body: b });
 const ask = { op: "request", platform: "android", latest_version: "1.1.0", min_version: "1.0.0",
   store_url: " https://play.google.com/store/apps/details?id=net.ficium.app ", reason: "1.1.0 went live on Google Play today" };
 

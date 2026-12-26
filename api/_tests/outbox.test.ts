@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { dispatch, order, errorText, type DispatchDeps, type OutboxEvent } from "../_lib/outbox.js";
 import { makeHandler, authorised } from "../outbox-dispatch.js";
-import { stripSslParams, parseDbUrl } from "../_lib/sync-db.js";
+import { stripSslParams, parseDbUrl } from "../_lib/db-url.js";
 
 const ev = (id: string, agg: string, v: number, topic = "offer.listing_upserted"): OutboxEvent => ({
   id, topic, aggregate_type: "offer", aggregate_id: agg, aggregate_version: String(v), payload: { id: agg }, attempts: 1,

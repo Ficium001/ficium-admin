@@ -10,7 +10,7 @@
  * Snapshots are plain JSON objects built only from portal state, never from
  * the browser.
  */
-import type { PortalCall } from "./portal-api.js";
+import type { PortalCall } from "./portal-call.js";
 import { describeModel, modelOf, type ModelLike } from "./fee-model.js";
 
 export type ChangeRow = { field: string; before: string | null; after: string | null };

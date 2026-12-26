@@ -22,7 +22,7 @@ export type View = { actor: string; now: string; today: string; can_manage: bool
 export type NewCase = { kind: Kind | ""; category: Category | ""; subject: string; detail: string; requester: string; contact: string;
   client_id: string; channel: Channel | ""; received_at: string };
 
-// Shares the /api/clients function file (12-function limit on the Vercel plan); see api/_lib/support-cases.ts.
+// Shares the /api/clients function file; see api/_lib/support-cases.ts.
 async function call(init?: RequestInit): Promise<View> {
   const r = await apiFetch("/api/clients?module=cases", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

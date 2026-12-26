@@ -1,6 +1,6 @@
 /**
  * Marketplace monitor (app site only). Served by the /api/kyc function file as
- * /api/kyc?module=marketplace: the Vercel plan allows 12 function files and this repo has 12.
+ * /api/kyc?module=marketplace.
  *
  *   GET ?module=marketplace&days=7|30|90|365 -> { actor, marketplace: {...} }
  *

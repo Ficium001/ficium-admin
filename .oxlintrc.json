@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import", "jsx-a11y", "promise", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "import/no-cycle": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "destructuredArrayIgnorePattern": "^_" }],
+
+    // For the React compiler, which this site does not use: today's date in a form, loading when a page opens.
+    "react/purity": "off",
+    "react/set-state-in-effect": "off",
+    "react/use-memo": "off",
+    // Counts the [label, value] pairs given to <Facts> as a list. React itself warns about a real missing key.
+    "react/jsx-key": "off",
+    // The page finder is a list of options driven from its text box, as the ARIA guide has it.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/click-events-have-key-events": "off",
+    "jsx-a11y/no-autofocus": "off",
+    // Takes an empty table cell for a control.
+    "jsx-a11y/control-has-associated-label": "off"
+  },
+  "ignorePatterns": ["dist", "dist-server"]
+}

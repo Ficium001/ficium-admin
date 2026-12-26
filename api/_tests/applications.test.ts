@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeHandler, buildProvision } from "../applications.js";
-import { PortalApiError } from "../_lib/portal-api.js";
+import { PortalApiError } from "../_lib/portal-call.js";
 import { res, fakeAdmin, staffOk, fakePortal } from "./admin-harness.js";
 
 const APP = "55555555-5555-4555-8555-555555555555";

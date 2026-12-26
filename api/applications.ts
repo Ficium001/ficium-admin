@@ -24,7 +24,8 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
-import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
+import { portalApi, bearer } from "./_lib/portal-api.js";
+import { PortalApiError, type PortalCall } from "./_lib/portal-call.js";
 import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { randomUUID } from "node:crypto";
 import { onlyOn } from "./_lib/site.js";

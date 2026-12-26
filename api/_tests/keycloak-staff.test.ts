@@ -16,7 +16,7 @@ function fake(realmBody: unknown = realm(), realmStatus = 200) {
     const u = String(url);
     if (u.endsWith("/protocol/openid-connect/token")) return json({ access_token: "svc", expires_in: 300 });
     if (u.endsWith("/admin/realms/ficium-staff")) {
-      expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer svc");
+      expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer svc");
       return json(realmBody, realmStatus);
     }
     return new Response("nope", { status: 404 });

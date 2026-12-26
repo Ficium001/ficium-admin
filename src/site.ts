@@ -3,7 +3,7 @@
  * (institution-portal admin). One build serves both, and is promoted
  * unchanged from UAT to production: on Cloudflare the deploy step writes
  * /config.js with the site (scripts/write-runtime-config.mjs). Locally and
- * on Vercel, /config.js is an empty default and VITE_ADMIN_SITE is used.
+ * elsewhere, /config.js is an empty default and VITE_ADMIN_SITE is used.
  */
 export type Site = "app" | "portal";
 

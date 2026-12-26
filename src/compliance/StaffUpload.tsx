@@ -11,16 +11,16 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 export default function StaffUpload({ institutionId, institutionType, bankName, onDone }:
   { institutionId: string; institutionType: string; bankName: string; onDone: (msg: string) => void }) {
   const [open, setOpen] = useState(false);
-  const [types, setTypes] = useState<DocType[] | null>(null);
+  const [all, setAll] = useState<DocType[] | null>(null);
+  const types = all?.filter((t) => !t.retired_at && (!t.applies_to || t.applies_to.includes(institutionType)));
   const [typeId, setTypeId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [expiry, setExpiry] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => {
-    if (open && !types) loadDocTypes().then((v) => setTypes(v.doc_types.filter((t) => !t.retired_at
-      && (!t.applies_to || t.applies_to.includes(institutionType))))).catch((e) => setErr(e.message));
-  }, [open]);
+    if (open && !all) loadDocTypes().then((v) => setAll(v.doc_types)).catch((e) => setErr(e.message));
+  }, [open, all]);
 
   if (!open) return <div className="actions left"><button className="ghost" onClick={() => setOpen(true)}>Upload a document for this bank</button></div>;
   const fileProblem = file && (!(UPLOAD_TYPES as readonly string[]).includes(file.type) ? "Upload a PDF, PNG or JPEG file"

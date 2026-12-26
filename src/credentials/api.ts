@@ -14,7 +14,7 @@ export type Draft = {
   used_by: string; owner: string; expires_on: string; rotated_on: string; rotate_every_days: string; note: string; reason: string;
 };
 
-// Shares the /api/audit function file (12-function limit on the Vercel plan); see api/_lib/credentials.ts.
+// Shares the /api/audit function file; see api/_lib/credentials.ts.
 async function call(init?: RequestInit): Promise<View> {
   const r = await apiFetch("/api/audit?module=credentials", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

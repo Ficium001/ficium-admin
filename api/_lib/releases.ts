@@ -1,7 +1,7 @@
 /**
  * Mobile app releases (app site only). Served by the /api/kyc function file as
- * /api/kyc?module=releases: the Vercel plan allows 12 function files and this site has 12.
- * On a plan without that limit, move the default export to api/releases.ts unchanged.
+ * /api/kyc?module=releases.
+ * It can have its own: move the default export to api/releases.ts.
  *
  *   GET  ?module=releases -> { actor, can_request, can_approve, policy, requests, usage, usage_error }
  *   POST ?module=releases (every answer is the fresh view, as GET without usage)
@@ -16,7 +16,8 @@
  * API. If that read fails the policy is still shown, with usage_error saying why.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { kickDispatch } from "./kick.js";
 import { appReleases, type AppReleases, type AppUsage } from "./app-releases.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";

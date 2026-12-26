@@ -8,7 +8,8 @@
  * and audit enforced there). Listing changes reach the App DB right after commit.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
+import { kickDispatch } from "./_lib/kick.js";
 import { parseOffer, isUuid, MIN_REASON } from "./_lib/offers.js";
 import { onlyOn } from "./_lib/site.js";
 import type { Req, Res } from "./_lib/http.js";

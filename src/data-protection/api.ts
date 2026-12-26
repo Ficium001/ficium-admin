@@ -16,7 +16,7 @@ export type Retention = { key: string; data: string; where_kept: string; kept_fo
 export type View = { actor: string; today: string; can_manage: boolean; can_close: boolean; open: Request[]; closed: Request[]; retention: Retention[] };
 export type NewRequest = { kind: Kind | ""; requester: string; contact: string; client_id: string; channel: Channel | ""; summary: string; received_on: string };
 
-// Shares the /api/clients function file (12-function limit on the Vercel plan); see api/_lib/data-protection.ts.
+// Shares the /api/clients function file; see api/_lib/data-protection.ts.
 async function call(init?: RequestInit): Promise<View> {
   const r = await apiFetch("/api/clients?module=dp", { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

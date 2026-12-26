@@ -8,9 +8,7 @@
  */
 import pg from "pg";
 import { isIP } from "node:net";
-import { stripSslParams } from "./sync-db.js";
-import { dispatch, errorText } from "./outbox.js";
-import { liveDeps } from "./sync-db.js";
+import { stripSslParams } from "./db-url.js";
 import type { Staff } from "./access.js";
 
 export type Q = (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
@@ -22,8 +20,8 @@ function adminPool(): pg.Pool {
   if (!pool) {
     const url = process.env.ADMIN_DB_API_URL;
     if (!url) throw Object.assign(new Error("ADMIN_DB_API_URL is not set"), { code: "CONFIG" });
-    // connectionTimeoutMillis: without it a stalled connect waits until Vercel kills the
-    // function (a bare 504 with nothing in the logs). Fail in 8 s with a readable error.
+    // connectionTimeoutMillis: without it a stalled connect waits until the request times out,
+    // with nothing in the logs. Fail in 8 s with a readable error.
     pool = new pg.Pool({
       connectionString: stripSslParams(url.trim()), max: 2, ssl: { rejectUnauthorized: true },
       connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000,
@@ -38,7 +36,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 export function requestMeta(h: Headers): Meta {
   const fwd = first(h["x-forwarded-for"])?.split(",")[0]?.trim() ?? null;
   return {
-    requestId: first(h["x-vercel-id"])?.slice(0, 128) ?? null,
+    requestId: first(h["x-request-id"])?.slice(0, 128) ?? null,
     ip: fwd && isIP(fwd) ? fwd : null,
     userAgent: first(h["user-agent"])?.slice(0, 512) ?? null,
   };
@@ -65,15 +63,6 @@ export async function withAdmin<T>(staff: Staff, meta: Meta, fn: (q: Q) => Promi
     throw e;
   } finally {
     c.release();
-  }
-}
-
-/** Push just-committed changes to the App DB now; the hourly sweep retries anything left. */
-export async function kickDispatch(): Promise<void> {
-  try {
-    await dispatch(liveDeps(), { batch: 25, leaseSeconds: 60, budgetMs: 4000 });
-  } catch (e) {
-    console.warn("outbox kick failed; the hourly sweep will retry", errorText(e));
   }
 }
 

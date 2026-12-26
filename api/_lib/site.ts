@@ -1,6 +1,6 @@
 import type { Res } from "./http.js";
 /**
- * One codebase, two sites. Each Vercel project sets ADMIN_SITE:
+ * One codebase, two sites. Each service sets ADMIN_SITE:
  *   app    (default) — borrower-app admin: KYC, offers, team. Admin DB: app_admin.
  *   portal           — institution-portal admin: compliance, team. Admin DB: portal_admin.
  * ADMIN_DB_API_URL on each project points at that site's own database, so the

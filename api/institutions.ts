@@ -33,7 +33,8 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
 import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./_lib/admin-db.js";
-import { portalApi, bearer, PortalApiError, type PortalCall } from "./_lib/portal-api.js";
+import { portalApi, bearer } from "./_lib/portal-api.js";
+import { PortalApiError, type PortalCall } from "./_lib/portal-call.js";
 import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
@@ -163,13 +164,8 @@ export function makeHandler(deps: Deps) {
     const meta = requestMeta(req.headers);
     const actor = bearer(req.headers);
     const list = async (q: Q) => {
-      const [a, b, c] = await Promise.all([
-        q("select api.change_request_list(null, 'institution.') as v"),
-        q("select api.change_request_list(null, 'entitlement.') as v"),
-        q("select api.change_request_list(null, 'four_eyes.') as v"),
-      ]);
-      return [...(a.rows[0]?.v ?? []), ...(b.rows[0]?.v ?? []), ...(c.rows[0]?.v ?? [])]
-        .sort((x: any, y: any) => String(y.created_at).localeCompare(String(x.created_at)));
+      const { rows } = await q("select api.change_request_list(null, kind) as v from unnest(array['institution.', 'entitlement.', 'four_eyes.']) kind");
+      return rows.flatMap((r) => r.v ?? []).sort((x: any, y: any) => String(y.created_at).localeCompare(String(x.created_at)));
     };
 
     try {

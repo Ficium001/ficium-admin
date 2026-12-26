@@ -2,7 +2,7 @@
  * server/routes.ts
  * ─────────────────────────────────────────────────────────────
  * The admin API's routes: one entry per api/*.ts file, at the same
- * /api/<name> path Vercel served it on. Explicit, so what is reachable is
+ * /api/<name> path. Explicit, so what is reachable is
  * reviewable here; server/routes.test.ts fails if a handler in api/ is
  * missing. Each endpoint still gates itself to its site (onlyOn), and each
  * site runs as its own service with its own ADMIN_SITE and credentials.

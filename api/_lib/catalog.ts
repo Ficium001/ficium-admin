@@ -1,6 +1,6 @@
 /**
  * Product catalogue (app site only). Served by the /api/kyc function file as
- * /api/kyc?module=products: the Vercel plan allows 12 function files and this site has 12.
+ * /api/kyc?module=products.
  *
  *   GET  ?module=products -> { actor, can, published_version, products, quiz, requests, history }
  *   POST ?module=products (every answer is the fresh view, as GET)
@@ -17,7 +17,8 @@
  * outbox right after it commits.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { kickDispatch } from "./kick.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";
 import type { Req, Res } from "./http.js";

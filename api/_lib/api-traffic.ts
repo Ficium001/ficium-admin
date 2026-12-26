@@ -1,7 +1,6 @@
 /**
- * API traffic (both sites). Served by the /api/audit function file as /api/audit?module=traffic: the
- * Vercel plan allows 12 function files and this repo has 12. On a plan without that limit, move the
- * default export to api/traffic.ts unchanged.
+ * API traffic (both sites). Served by the /api/audit function file as /api/audit?module=traffic.
+ * It can have its own: move the default export to api/traffic.ts.
  *
  *   GET  ?module=traffic -> { actor, can_control, can_approve, channels, requests,
  *                              generated_at, window_hours, telemetry_error }
@@ -29,8 +28,10 @@
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
 import { appEndpoint } from "./app-endpoint.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./admin-db.js";
-import { portalApi, bearer, sign, PortalApiError, type PortalCall } from "./portal-api.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { kickDispatch } from "./kick.js";
+import { portalApi, bearer, sign } from "./portal-api.js";
+import { PortalApiError, type PortalCall } from "./portal-call.js";
 import { currentSite } from "./site.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";

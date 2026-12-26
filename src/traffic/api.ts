@@ -22,7 +22,7 @@ export type ResumeRequest = {
 export type View = { actor: string; can_control: boolean; can_approve: boolean; channels: Channel[]; requests: ResumeRequest[] };
 export type Loaded = View & { generated_at: string | null; window_hours: number; telemetry_error: string | null };
 
-// Shares the /api/audit function file (12-function limit on the Vercel plan); see api/_lib/api-traffic.ts.
+// Shares the /api/audit function file; see api/_lib/api-traffic.ts.
 async function call<T>(init?: RequestInit, query: Record<string, string> = {}): Promise<T> {
   const r = await apiFetch(`/api/audit?${new URLSearchParams({ module: "traffic", ...query })}`, { ...init, headers: { "Content-Type": "application/json" } });
   const body = await r.json().catch(() => ({}));

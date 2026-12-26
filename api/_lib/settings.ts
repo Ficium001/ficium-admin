@@ -1,6 +1,6 @@
 /**
  * App settings (app site only). Served by the /api/kyc function file as
- * /api/kyc?module=settings: the Vercel plan allows 12 function files and this site has 12.
+ * /api/kyc?module=settings.
  *
  *   GET  ?module=settings -> { actor, can, settings, requests, history }
  *   POST ?module=settings (every answer is the fresh view, as GET)
@@ -14,7 +14,8 @@
  * right after it commits, and the app picks it up within a minute.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./access.js";
-import { withAdmin, requestMeta, kickDispatch, dbError, type Q, type Meta } from "./admin-db.js";
+import { withAdmin, requestMeta, dbError, type Q, type Meta } from "./admin-db.js";
+import { kickDispatch } from "./kick.js";
 import { MIN_REASON } from "./checks.js";
 import { isUuid } from "./offers.js";
 import type { Req, Res } from "./http.js";
