@@ -19,7 +19,7 @@ export const documentSays = (r: Pick<DocumentRequest, "action" | "document_name"
     : `Correct ${r.document_name}: ${[r.doc_type && `type to ${DOC_TYPE[r.doc_type].toLowerCase()}`, r.doc_date && `date to ${day(r.doc_date)}`].filter(Boolean).join(" and ")}`;
 
 const BANK: Record<string, string> = { received: "the bank has it", verified: "the bank has verified it", rejected: "the bank sent it back", required: "the bank is waiting for it", waived: "the bank no longer needs it" };
-export const atBank = (d: SentDocument) => d.sent_for.map((s) => `${s.item}: ${BANK[s.status] ?? s.status}`).join("; ");
+const atBank = (d: SentDocument) => d.sent_for.map((s) => `${s.item}: ${BANK[s.status] ?? s.status}`).join("; ");
 
 export function DocumentRequests({ list }: { list: DocumentRequest[] }) {
   if (list.length === 0) return null;
