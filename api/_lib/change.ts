@@ -18,6 +18,7 @@ export type Change = { rows: ChangeRow[]; described: true };
 export type Snapshot = Record<string, unknown>;
 
 type Ent = { module_code: string; status: string; plan_tier: string | null; valid_to: string | null };
+type Mod = { module_code: string; name: string; in_every_package?: boolean };
 type Inst = {
   institution_id: string; name: string; approved: boolean; suspended_at: string | null;
   active_members: number | string; entitlements: Ent[]; bid_disclosure?: string; answer_days?: number;
@@ -123,6 +124,9 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       return { label: c.label, screen: c.screen, ficium_locked: c.ficium_locked, enabled: c.enabled };
     }
     case "entitlement.set": {
+      const catalog = (await portal("query", { op: "entitlements.catalog", args: {} }, actor)) as Mod[];
+      const m = catalog.find((x) => x.module_code === args.module_code);
+      if (m?.in_every_package) throw new ChangeError(`${m.name} is in every package, so every bank already has it`);
       const i = await institution(portal, actor, String(args.institution_id));
       const e = (i.entitlements ?? []).find((x) => x.module_code === args.module_code);
       return e ? { exists: true, status: e.status, plan_tier: e.plan_tier, valid_to: day(e.valid_to) } : { exists: false };
