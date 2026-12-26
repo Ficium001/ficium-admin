@@ -89,6 +89,8 @@ const productSchema = z.object({
   defaultTerm:   z.number().int().min(1),
   /** Above this share financed, the price step suggests a bigger contribution. */
   typicalMaxFinancedPct: z.number().int().min(1).max(100).default(80),
+  /** Yearly rate used only to show what a loan might cost each month; the app uses 9 when there is none. */
+  exampleRatePct: z.number().min(0.1).max(60).optional(),
   /** Words that open this product from a link, e.g. /requests/new?type=vehicle. */
   aliases:       z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(10).default([]),
   questions:     z.array(questionSchema).max(30),

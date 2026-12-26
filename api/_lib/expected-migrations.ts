@@ -29,6 +29,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0022_product_catalog", checksum: "d41d5b5ac60ed69d6cc5997a7fc7ae6227c9822e3755a37efb7080f84ced259f" },
     { version: "0023_client_information", checksum: "4b47882a9d61dc371494b7badbfea23a96765af859a315748e578e98693e832f" },
     { version: "0024_assistant_named_fixie", checksum: "5871f83332a05ff6c8197e242bc8001a626c95230e0c0f7b05ff4c167a425fca" },
+    { version: "0025_example_rate", checksum: "2c1a879badc9fadf00b24561421ef2019ac49051c4474d4c7dfdd4aca92cfa13" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },

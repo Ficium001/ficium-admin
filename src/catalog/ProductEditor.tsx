@@ -16,6 +16,9 @@ export const typeName = (t: string) => TYPE_NAMES[t] ?? t;
 const mur = (n: number) => `MUR ${new Intl.NumberFormat("en-MU").format(n)}`;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^[^a-z]+/, "").slice(0, 40);
 
+/** Repaid in instalments, so a monthly cost can be shown (same list as the app's database). */
+const LOANS = new Set<string>(["personal_loan", "mortgage", "leasing", "sme_loan", "business_loan"]);
+
 /** A new product, switched off until it is ready and a second admin switches it on. */
 function blankProduct(): CatalogProduct {
   return {
@@ -117,6 +120,12 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
               onChange={(e) => set({ aliases: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })} />
             <span className="hint">So /requests/new?type=word opens this product.</span></div>
         </div>
+        {LOANS.has(p.productType) && <div className="two">
+          <div className="fld"><label htmlFor="p-rate">Example rate (% a year)</label>
+            <input id="p-rate" type="number" min={0.1} max={60} step={0.05} placeholder="9" value={p.exampleRatePct ?? ""}
+              onChange={(e) => set({ exampleRatePct: e.target.value === "" ? undefined : Number(e.target.value) })} />
+            <span className="hint">Shows clients and banks what share of the pay this loan would take. Always labelled as an example. Not a price.</span></div>
+        </div>}
         <p className="hint">The database refuses a request outside these limits too, not just the app.</p>
 
         <h2>Questions, in order</h2>
