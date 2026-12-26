@@ -9,6 +9,7 @@
  * Commands are idempotent by command_id, so a retry never applies twice.
  */
 import { createHmac } from "node:crypto";
+import { acrossCopies } from "./bank-apis.js";
 import { isAllowedServiceUrl } from "./service-url.js";
 
 type Env = Record<string, string | undefined>;
@@ -23,7 +24,11 @@ export function sign(raw: string, key: string, t: number = Math.floor(Date.now()
 
 export type PortalCall = (path: "query" | "commands", body: Record<string, unknown>, actorToken: string) => Promise<any>;
 
-export function portalApi(env: Env = process.env, f: typeof fetch = fetch): PortalCall {
+/** The portal, wherever each bank is kept: see bank-apis.ts. */
+export const portalApi = (env: Env = process.env, f: typeof fetch = fetch): PortalCall =>
+  acrossCopies(onePortalApi(env, f), (e) => onePortalApi(e, f), env);
+
+function onePortalApi(env: Env, f: typeof fetch): PortalCall {
   return async (path, body, actorToken) => {
     const base = env.PORTAL_API_URL?.trim(), key = env.ADMIN_PORTAL_SIGNING_KEY?.trim();
     if (!base || !key) throw new PortalApiError(503, "config", "The portal connection is not configured on this deployment");
