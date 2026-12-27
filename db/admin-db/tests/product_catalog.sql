@@ -35,17 +35,17 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT (api.catalog_view()->'quiz'->'doc'->>'enabled')::boolean;
-SELECT (api.catalog_view()->>'published_version')::int = 2;
+SELECT (api.catalog_view()->>'published_version')::int = 3;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
 COMMIT;
 
 -- 2. Rewording a question on a product on offer applies at once and is published.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r2', NULL, 't') IS NOT NULL;
-SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{questions,2,question}', '"Over how many months will you repay?"'), 2, 'clearer wording for the term'))->>'version' = '3';
+SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{questions,2,question}', '"Over how many months will you repay?"'), 3, 'clearer wording for the term'))->>'version' = '4';
 RESET ROLE;
 SELECT (SELECT payload->'doc'->'products' FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1)
        @> '[{"code":"leasing","questions":[{},{},{"question":"Over how many months will you repay?"}]}]';
-SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 3;
+SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 4;
 SET ROLE :api_role;
 COMMIT;
 
@@ -60,8 +60,18 @@ SET ROLE :api_role;
 RESET ROLE;
 SELECT (SELECT doc->'currencies' FROM catalog.product WHERE code = 'fixed_deposit') = '["MUR","USD","EUR","GBP"]';
 SELECT NOT EXISTS (SELECT 1 FROM catalog.product p, jsonb_array_elements(p.doc->'questions') q WHERE q->>'key' = 'currency');
-SELECT NOT EXISTS (SELECT 1 FROM catalog.product WHERE doc ? 'currencies' AND code IN ('mortgage','leasing','personal_loan','credit_card'));
-SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"currencies": ["MUR","USD"]}'), 'only MUR works here');
+-- Loans (0030): the same ones, for a client paid in them. Cards and overdrafts: rupees.
+SELECT count(*) = 7 FROM catalog.product WHERE doc->'currencies' = '["MUR","USD","EUR","GBP"]' AND (doc->>'paidInOnly')::boolean;
+SELECT NOT EXISTS (SELECT 1 FROM catalog.product WHERE (doc ? 'currencies' OR doc ? 'paidInOnly') AND code IN ('credit_card','overdraft'));
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": ["MUR","USD"]}'), 'only MUR works here') FROM catalog.product WHERE code = 'credit_card';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"currencies": ["USD"]}'), 'keep MUR');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"paidInOnly": "yes"}'), 'yes or no');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || jsonb_build_object('currencyNote', repeat('x', 241))), 'up to 240');
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"paidInOnly": true}'), 'asks what the client is paid in') FROM catalog.product WHERE code = 'fixed_deposit';
+SELECT catalog._needs_approval(:'leasing'::jsonb, :'leasing'::jsonb || '{"currencies": ["MUR","USD","EUR","GBP","ZAR"]}');
+SELECT catalog._needs_approval(:'leasing'::jsonb, :'leasing'::jsonb - 'paidInOnly');
+SELECT NOT catalog._needs_approval(:'leasing'::jsonb, :'leasing'::jsonb || '{"currencies": ["MUR"], "paidInOnly": false}');
+SELECT NOT catalog._needs_approval(:'leasing'::jsonb, :'leasing'::jsonb || '{"currencyNote": "Ask the bank first."}');
 SELECT catalog._check_product(:'leasing'::jsonb || '{"currencies": ["MUR"]}')::text = '';
 SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": []}'), 'at least one currency') FROM catalog.product WHERE code = 'fixed_deposit';
 SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": ["USD","USD"]}'), 'each once') FROM catalog.product WHERE code = 'fixed_deposit';
@@ -96,21 +106,21 @@ COMMIT;
 -- 3. Widening the limits of a product on offer takes a second admin.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r3', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('leasing', %L, 3, 'bigger car loans please')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('leasing', %L, 4, 'bigger car loans please')$$,
   jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000')), 'needs a second admin');
-SELECT (api.catalog_change_request('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000'), 3, 'bigger car loans please'))->>'id' AS req \gset
+SELECT (api.catalog_change_request('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '8000000'), 4, 'bigger car loans please'))->>'id' AS req \gset
 SELECT pg_temp.expect_error(format($$SELECT api.catalog_change_approve(%L, 1, NULL)$$, :'req'), 'your own request');
 COMMIT;
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r4', NULL, 't') IS NOT NULL;
 SELECT (api.catalog_change_approve(:'req', 1, 'checked with the bank panel'))->>'status' = 'approved';
 SELECT (SELECT (p->'doc'->>'maxAmount')::numeric FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') = 8000000;
-SELECT (api.catalog_view()->>'published_version')::int = 4;
+SELECT (api.catalog_view()->>'published_version')::int = 5;
 COMMIT;
 
 -- 4. Narrowing applies at once.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r5', NULL, 't') IS NOT NULL;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
-SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '6000000'), 4, 'back to a safer cap'))->>'version' = '5';
+SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{maxAmount}', '6000000'), 5, 'back to a safer cap'))->>'version' = '6';
 COMMIT;
 
 -- 5. A new product: built switched off at once, switched on by a second admin.
@@ -133,15 +143,15 @@ SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_l
   jsonb_set(:'pl'::jsonb, '{minAmount}', '3000000')), 'minimum amount is above the maximum');
 SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'ask purpose twice')$$,
   jsonb_set(:'pl'::jsonb, '{questions}', (:'pl'::jsonb->'questions') || (:'pl'::jsonb->'questions'->2))), 'asked twice');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'make it a mortgage')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 3, 'make it a mortgage')$$,
   jsonb_set(:'pl'::jsonb, '{productType}', '"mortgage"')), 'product type cannot change');
 SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'unknown product type')$$,
   jsonb_set(:'pl'::jsonb, '{productType}', '"crypto"')), 'unknown product type');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'steal a link word')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 3, 'steal a link word')$$,
   jsonb_set(:'pl'::jsonb, '{aliases}', '["vehicle"]')), 'used by two products');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'no questions at all')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 3, 'no questions at all')$$,
   jsonb_set(:'pl'::jsonb, '{questions}', '[]')), '1 to 30 questions');
-SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 2, 'select without options')$$,
+SELECT pg_temp.expect_error(format($$SELECT api.catalog_save_product('personal_loan', %L, 3, 'select without options')$$,
   jsonb_set(:'pl'::jsonb, '{questions,3,options}', '["only one"]')), 'options must be');
 COMMIT;
 
