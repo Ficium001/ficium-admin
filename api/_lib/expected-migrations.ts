@@ -33,6 +33,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0026_alert_emails", checksum: "0ad1a49ae7dfd4742a78530f692c716400ee0b78f072d4c160e34ec74c362b53" },
     { version: "0028_product_info", checksum: "f747e0373a6b9c7e39333ca9d7cfbcb4c2dd3d04abaca309c3c3c47e81e18d90" },
     { version: "0029_product_currencies", checksum: "e3419edbbdb17903e63abc901176703cad1555d914c1784aff98e4d58cd6efaa" },
+    { version: "0030_loan_currencies", checksum: "3c12ca5415df396cd9914a266160adeb53831e9ad67f445bb0aeaca0ae299a8e" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },

@@ -39,10 +39,19 @@ describe("catalogue rules in the admin site (same as the admin DB)", () => {
     expect(productProblems({ ...without, info: { ...info!, rules: [] } }, products, quiz).join()).toMatch(/info › rules: write at least one line/);
     expect(productProblems({ ...without, info: { ...info!, checkedOn: "2026-02-30" } }, products, quiz).join()).toMatch(/which day it was checked/);
   });
-  it("other currencies need an amount question and no price split", () => {
+  it("other currencies: a price split can have them, a loan follows the client's pay", () => {
     const deposit = products.find((p) => p.code === "fixed_deposit")!;
     expect(deposit.currencies).toEqual(["MUR", "USD", "EUR", "GBP"]);
-    expect(productProblems({ ...leasing(), currencies: ["MUR", "USD"] }, products, quiz).join()).toMatch(/only MUR works here/);
+    expect(leasing()).toMatchObject({ currencies: ["MUR", "USD", "EUR", "GBP"], currencyRule: "pay" });
+    expect(productProblems({ ...leasing(), currencies: ["USD"] }, products, quiz).join()).toMatch(/keep MUR/);
+    expect(productProblems({ ...deposit, currencyRule: "pay" }, products, quiz).join()).toMatch(/only a loan, a card or an overdraft/);
+    const card = products.find((p) => p.code === "credit_card")!;
+    expect(productProblems({ ...card, currencies: ["MUR", "USD"] }, products, quiz).join()).toMatch(/need an amount question/);
+    // Opening it to more takes a second admin; closing it doesn't.
+    for (const currencyRule of ["pay_or_mur", "any", undefined] as const) expect(needsApproval(leasing(), { ...leasing(), currencyRule })).toBe(true);
+    expect(needsApproval({ ...leasing(), currencyRule: "any" }, leasing())).toBe(false);
+    expect(needsApproval(leasing(), { ...leasing(), currencies: ["MUR", "USD", "EUR", "GBP", "ZAR"] })).toBe(true);
+    expect(needsApproval(leasing(), { ...leasing(), currencies: ["MUR"], currencyRule: undefined })).toBe(false);
     expect(productProblems({ ...deposit, currencies: [] }, products, quiz).join()).toMatch(/choose at least one currency/);
     expect(productProblems({ ...deposit, currencies: ["USD"] }, products, quiz)).toEqual([]);
   });

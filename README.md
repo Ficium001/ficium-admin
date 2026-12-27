@@ -117,6 +117,8 @@ A client reads the info page before the first question and before the ID check: 
 rules, the papers to have ready and what to know first. **No rates and no returns**: only a bank's offer has one. A product
 can't be offered without its page (admin DB, `0028_product_info`). **Currencies** are the ones in the list next to the amount in the app (admin DB, `0029_product_currencies`). The limits stay in
 rupees. The app's database converts at the day's rate and refuses what is outside them; so does each bank's.
+For a loan, *Which one a client can choose* starts on the currency of their salary only (`0030_loan_currencies`): the loan,
+the offers and the repayments are all in it. Adding a currency to a product on offer, or loosening that, takes a second admin.
 
 *Last checked on* is the day somebody last compared the
 rules with their source, and clients see both. Where the rules come from:

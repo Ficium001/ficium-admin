@@ -1,6 +1,6 @@
 /**
  * Kept in step with the borrower app (ficium: src/individual/requests/catalog/types.ts).
- * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies); this
+ * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies, 0030_loan_currencies); this
  * copy gives instant feedback while editing. Only here and in the DB: a product on offer needs
  * an info page. The app shows a product without one rather than drop the whole catalogue.
  *
@@ -92,6 +92,13 @@ const infoSchema = z.object({
 /** Those the app gets a daily rate for. */
 export const CURRENCIES = ["MUR", "USD", "EUR", "GBP", "ZAR"] as const;
 
+/** Strictest first: the currency of the pay, that one or rupees, any. */
+const CURRENCY_RULES = ["pay", "pay_or_mur", "any"] as const;
+const ruleOf = (p: { currencyRule?: (typeof CURRENCY_RULES)[number] }) => p.currencyRule ?? "any";
+
+/** Products that ask what the client earns. The app keeps the same list (income.ts). */
+export const READS_PAY: ReadonlySet<string> = new Set(["personal_loan", "mortgage", "leasing", "sme_loan", "business_loan", "credit_card", "overdraft"]);
+
 const productSchema = z.object({
   code:          z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/),
   productType:   z.enum(PRODUCT_TYPES),
@@ -107,6 +114,10 @@ const productSchema = z.object({
   defaultAmount: z.number().int().min(0),
   /** Currencies it can be asked in; the limits stay in rupees. Rupees only when absent. */
   currencies:    z.array(z.enum(CURRENCIES)).min(1, "choose at least one currency").optional(),
+  /** Which of them a client can choose. Any of them when absent. */
+  currencyRule:  z.enum(CURRENCY_RULES).optional(),
+  /** What a client reads when the loan is not in the currency of their pay. The app has its own words when there is none. */
+  currencyNote:  z.string().trim().min(1).max(240).optional(),
   minTerm:       z.number().int().min(1),
   maxTerm:       z.number().int().max(600),
   defaultTerm:   z.number().int().min(1),
@@ -162,12 +173,14 @@ export function quizProblems(q: unknown, products: CatalogProduct[]): string[] {
   return catalogProblems({ version: 1, products, quiz: r.data }).filter((m) => m.toLowerCase().includes("quiz"));
 }
 
-/** Switching a product on, or widening the limits of one on offer, takes a second admin (same rule as the admin DB). */
+/** Switching a product on, or opening one on offer to more (wider limits, another currency, a looser rule about it), takes a second admin (same rule as the admin DB). */
 export function needsApproval(old: CatalogProduct | null, next: CatalogProduct): boolean {
   if (!next.active) return false;
   if (!old || !old.active) return true;
   return next.minAmount < old.minAmount || next.maxAmount > old.maxAmount
-      || next.minTerm < old.minTerm || next.maxTerm > old.maxTerm;
+      || next.minTerm < old.minTerm || next.maxTerm > old.maxTerm
+      || (next.currencies ?? ["MUR"]).some((c) => !(old.currencies ?? ["MUR"]).includes(c))
+      || (CURRENCY_RULES.indexOf(ruleOf(next)) > CURRENCY_RULES.indexOf(ruleOf(old)) && (next.currencies ?? ["MUR"]).some((c) => c !== "MUR"));
 }
 
 
@@ -184,8 +197,10 @@ function catalogProblems(c: Catalog): string[] {
     if (p.active && !p.info) out.push(`${at}: write its info page before offering it.`);
     if (p.minAmount > p.maxAmount) out.push(`${at}: the minimum amount is above the maximum.`);
     if (p.defaultAmount < p.minAmount || p.defaultAmount > p.maxAmount) out.push(`${at}: the default amount is outside the limits.`);
-    if (p.currencies?.some((c) => c !== "MUR") && (!p.questions.some((q) => q.type === "amount") || p.questions.some((q) => q.type === "financing")))
-      out.push(`${at}: only MUR works here: other currencies need an amount question, and no price split.`);
+    if (p.currencies?.some((c) => c !== "MUR") && !p.questions.some((q) => q.type === "amount" || q.type === "financing"))
+      out.push(`${at}: only MUR works here: other currencies need an amount question.`);
+    if (ruleOf(p) !== "any" && !READS_PAY.has(p.productType)) out.push(`${at}: only a loan, a card or an overdraft asks what the client is paid in.`);
+    if (ruleOf(p) !== "any" && p.currencies && !p.currencies.includes("MUR")) out.push(`${at}: keep MUR: a client paid in rupees could not ask for this.`);
     if (p.minTerm > p.maxTerm) out.push(`${at}: the shortest term is above the longest.`);
     if (p.defaultTerm < p.minTerm || p.defaultTerm > p.maxTerm) out.push(`${at}: the default term is outside the limits.`);
     for (const a of p.aliases) {

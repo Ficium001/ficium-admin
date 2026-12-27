@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { COLORS, CURRENCIES, ICON_NAMES, PRODUCT_TYPES, needsApproval, productProblems,
+import { COLORS, CURRENCIES, ICON_NAMES, READS_PAY, PRODUCT_TYPES, needsApproval, productProblems,
   type CatalogProduct, type CatalogQuestion, type CatalogQuiz, type ProductPage, type QuestionType } from "./schema";
 import { LinesBox } from "./ListBox";
 import { currencies } from "./describe";
@@ -145,7 +145,21 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
               onChange={(e) => set({ currencies: CURRENCIES.filter((x) => (x === c ? e.target.checked : (p.currencies ?? ["MUR"]).includes(x))) })} /> {c}</label>
           ))}
           <span className="hint">The list next to the amount. It starts on the client's own: MUR in Mauritius. The amounts above stay in MUR and are
-            converted at the day's rate; a currency without a recent rate is left out. Not for a product with a price split.</span></fieldset>
+            converted at the day's rate; a currency without a recent rate is left out.</span></fieldset>
+        {READS_PAY.has(p.productType) && (p.currencies ?? ["MUR"]).some((c) => c !== "MUR") && <>
+          <div className="fld"><label htmlFor="p-fxrule">Which one a client can choose</label>
+            <select id="p-fxrule" value={p.currencyRule ?? "any"} onChange={(e) => set({ currencyRule: e.target.value as CatalogProduct["currencyRule"] })}>
+              <option value="pay">Same as their salary only</option>
+              <option value="pay_or_mur">Same as their salary, or MUR</option>
+              <option value="any">Any of the currencies above</option>
+            </select>
+            <span className="hint">They repay in the same currency. Paid in a currency that isn't ticked, or has no recent rate: MUR, with the warning below.
+              A looser choice needs a second admin.</span></div>
+          <div className="fld"><label htmlFor="p-fxnote">Exchange rate warning (optional)</label>
+            <textarea id="p-fxnote" rows={2} maxLength={240} value={p.currencyNote ?? ""} onChange={(e) => set({ currencyNote: e.target.value || undefined })}
+              placeholder="You are paid in EUR and would repay in MUR. If the exchange rate moves, your repayments can take more of your pay." />
+            <span className="hint">Shown when the loan is not in the currency of the client's pay. Left empty, the app uses the words above with the client's own currencies.</span></div>
+        </>}
         <div className="two">
           <div className="fld"><label htmlFor="p-tmin">Shortest term (months)</label><input id="p-tmin" type="number" min={1} value={p.minTerm} onChange={num("minTerm")} /></div>
           <div className="fld"><label htmlFor="p-tmax">Longest term (months)</label><input id="p-tmax" type="number" min={1} value={p.maxTerm} onChange={num("maxTerm")} /></div>
@@ -245,7 +259,7 @@ function Preview({ p }: { p: CatalogProduct }) {
             {q.type === "text" && <>Free text{q.placeholder && <>, e.g. "{q.placeholder}"</>}{q.required === false && " (can skip)"}</>}
             {q.type === "number" && <>A number{q.placeholder && <>, e.g. {q.placeholder}</>}{q.required === false && " (can skip)"}</>}
             {q.type === "choices" && (q.groups ?? []).map((g) => <span key={g.key}>{g.label}: {g.options.join(" · ")}. </span>)}
-            {q.type === "financing" && <>{q.costLabel || "Price"}, then financing ({mur(p.minAmount)} to {mur(p.maxAmount)}) and own contribution, always adding up
+            {q.type === "financing" && <>{q.costLabel || "Price"}, then financing ({mur(p.minAmount)} to {mur(p.maxAmount)}) and own contribution, always adding up. {currencies(p)}
               {q.financeWhen && <>; only when {q.financeWhen.key} is {q.financeWhen.values.join(" or ")}, otherwise "{q.fallbackQuestion || "How much do you need?"}"</>}</>}
           </p>
         </li>
