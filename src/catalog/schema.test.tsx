@@ -39,6 +39,13 @@ describe("catalogue rules in the admin site (same as the admin DB)", () => {
     expect(productProblems({ ...without, info: { ...info!, rules: [] } }, products, quiz).join()).toMatch(/info › rules: write at least one line/);
     expect(productProblems({ ...without, info: { ...info!, checkedOn: "2026-02-30" } }, products, quiz).join()).toMatch(/which day it was checked/);
   });
+  it("other currencies need an amount question and no price split", () => {
+    const deposit = products.find((p) => p.code === "fixed_deposit")!;
+    expect(deposit.currencies).toEqual(["MUR", "USD", "EUR", "GBP"]);
+    expect(productProblems({ ...leasing(), currencies: ["MUR", "USD"] }, products, quiz).join()).toMatch(/only MUR works here/);
+    expect(productProblems({ ...deposit, currencies: [] }, products, quiz).join()).toMatch(/choose at least one currency/);
+    expect(productProblems({ ...deposit, currencies: ["USD"] }, products, quiz)).toEqual([]);
+  });
   it("the approver is told when a request also changes the info page", () => {
     const old = leasing(), next = { ...leasing(), maxAmount: 9_000_000 };
     const told = (new_doc: CatalogProduct) => describeChange({ new_doc, current_doc: old } as Request).join();
