@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { COLORS, ICON_NAMES, PRODUCT_TYPES, needsApproval, productProblems,
+import { COLORS, CURRENCIES, ICON_NAMES, PRODUCT_TYPES, needsApproval, productProblems,
   type CatalogProduct, type CatalogQuestion, type CatalogQuiz, type ProductPage, type QuestionType } from "./schema";
 import { LinesBox } from "./ListBox";
+import { currencies } from "./describe";
 import { QuestionCard, QUESTION_TYPE_OPTIONS, blankQuestion } from "./QuestionCard";
 import { saveProduct, deleteProduct, type ProductRow, type State } from "./api";
 
@@ -138,6 +139,13 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           <div className="fld"><label htmlFor="p-max">Largest amount (MUR)</label><input id="p-max" type="number" min={1} value={p.maxAmount} onChange={num("maxAmount")} /></div>
           <div className="fld"><label htmlFor="p-def">Starting amount (MUR)</label><input id="p-def" type="number" min={0} value={p.defaultAmount} onChange={num("defaultAmount")} /></div>
         </div>
+        <fieldset className="fld" style={{ border: 0, padding: 0, margin: 0 }}><legend>Currencies clients can choose</legend>
+          {CURRENCIES.map((c) => (
+            <label key={c} className="check"><input type="checkbox" checked={(p.currencies ?? ["MUR"]).includes(c)}
+              onChange={(e) => set({ currencies: CURRENCIES.filter((x) => (x === c ? e.target.checked : (p.currencies ?? ["MUR"]).includes(x))) })} /> {c}</label>
+          ))}
+          <span className="hint">The list next to the amount. It starts on the client's own: MUR in Mauritius. The amounts above stay in MUR and are
+            converted at the day's rate; a currency without a recent rate is left out. Not for a product with a price split.</span></fieldset>
         <div className="two">
           <div className="fld"><label htmlFor="p-tmin">Shortest term (months)</label><input id="p-tmin" type="number" min={1} value={p.minTerm} onChange={num("minTerm")} /></div>
           <div className="fld"><label htmlFor="p-tmax">Longest term (months)</label><input id="p-tmax" type="number" min={1} value={p.maxTerm} onChange={num("maxTerm")} /></div>
@@ -231,7 +239,7 @@ function Preview({ p }: { p: CatalogProduct }) {
         <li key={i}>
           <p><strong>{q.question}</strong>{q.subtext && <span className="muted"> — {q.subtext}</span>}</p>
           <p className="muted">
-            {q.type === "amount" && <>Slider from {mur(p.minAmount)} to {mur(p.maxAmount)}, starting at {mur(p.defaultAmount)}</>}
+            {q.type === "amount" && <>Slider from {mur(p.minAmount)} to {mur(p.maxAmount)}, starting at {mur(p.defaultAmount)}. {currencies(p)}</>}
             {q.type === "term" && <>Slider from {p.minTerm} to {p.maxTerm} months, starting at {p.defaultTerm}</>}
             {q.type === "select" && <>Pick one: {(q.options ?? []).join(" · ")}{q.required === false && " (can skip)"}</>}
             {q.type === "text" && <>Free text{q.placeholder && <>, e.g. "{q.placeholder}"</>}{q.required === false && " (can skip)"}</>}

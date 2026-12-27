@@ -35,7 +35,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT (api.catalog_view()->'quiz'->'doc'->>'enabled')::boolean;
-SELECT (api.catalog_view()->>'published_version')::int = 1;
+SELECT (api.catalog_view()->>'published_version')::int = 2;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
 COMMIT;
 
@@ -45,7 +45,7 @@ SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{quest
 RESET ROLE;
 SELECT (SELECT payload->'doc'->'products' FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1)
        @> '[{"code":"leasing","questions":[{},{},{"question":"Over how many months will you repay?"}]}]';
-SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 2;
+SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 3;
 SET ROLE :api_role;
 COMMIT;
 
@@ -54,6 +54,19 @@ RESET ROLE;
 SELECT catalog._check_product(:'leasing'::jsonb || '{"exampleRatePct": 7.5}')::text = '';
 SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"exampleRatePct": 75}'), 'example rate must be');
 SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"exampleRatePct": "9"}'), 'example rate must be');
+SET ROLE :api_role;
+
+-- 2b-bis. Currencies (0029): optional, known ones, once each, and only next to an amount.
+RESET ROLE;
+SELECT (SELECT doc->'currencies' FROM catalog.product WHERE code = 'fixed_deposit') = '["MUR","USD","EUR","GBP"]';
+SELECT NOT EXISTS (SELECT 1 FROM catalog.product p, jsonb_array_elements(p.doc->'questions') q WHERE q->>'key' = 'currency');
+SELECT NOT EXISTS (SELECT 1 FROM catalog.product WHERE doc ? 'currencies' AND code IN ('mortgage','leasing','personal_loan','credit_card'));
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', :'leasing'::jsonb || '{"currencies": ["MUR","USD"]}'), 'only MUR works here');
+SELECT catalog._check_product(:'leasing'::jsonb || '{"currencies": ["MUR"]}')::text = '';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": []}'), 'at least one currency') FROM catalog.product WHERE code = 'fixed_deposit';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": ["USD","USD"]}'), 'each once') FROM catalog.product WHERE code = 'fixed_deposit';
+SELECT pg_temp.expect_error(format('SELECT catalog._check_product(%L)', doc || '{"currencies": ["BTC"]}'), 'each once') FROM catalog.product WHERE code = 'fixed_deposit';
+SELECT catalog._check_product(doc || '{"currencies": ["USD"]}')::text = '' FROM catalog.product WHERE code = 'offshore_investment';
 SET ROLE :api_role;
 
 -- 2c. The info page (0028): every product has one, one on offer can't lose it, and what is wrong with it is said.
@@ -91,7 +104,7 @@ COMMIT;
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r4', NULL, 't') IS NOT NULL;
 SELECT (api.catalog_change_approve(:'req', 1, 'checked with the bank panel'))->>'status' = 'approved';
 SELECT (SELECT (p->'doc'->>'maxAmount')::numeric FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') = 8000000;
-SELECT (api.catalog_view()->>'published_version')::int = 3;
+SELECT (api.catalog_view()->>'published_version')::int = 4;
 COMMIT;
 
 -- 4. Narrowing applies at once.
@@ -134,7 +147,7 @@ COMMIT;
 
 -- 7. Delete: not while the quiz recommends it; otherwise yes. Reorder: every product once.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r9', NULL, 't') IS NOT NULL;
-SELECT pg_temp.expect_error($$SELECT api.catalog_delete_product('equities', 2, 'shares are going away')$$, 'quiz recommends');
+SELECT pg_temp.expect_error($$SELECT api.catalog_delete_product('equities', 3, 'shares are going away')$$, 'quiz recommends');
 SELECT (api.catalog_delete_product('overdraft', 2, 'not offered any more'))->>'deleted' = 'overdraft';
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT pg_temp.expect_error($$SELECT api.catalog_reorder(ARRAY['leasing'], 'only one product listed')$$, 'every product once');

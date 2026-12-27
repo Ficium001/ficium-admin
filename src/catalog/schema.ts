@@ -1,6 +1,6 @@
 /**
  * Kept in step with the borrower app (ficium: src/individual/requests/catalog/types.ts).
- * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info); this
+ * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies); this
  * copy gives instant feedback while editing. Only here and in the DB: a product on offer needs
  * an info page. The app shows a product without one rather than drop the whole catalogue.
  *
@@ -89,6 +89,9 @@ const infoSchema = z.object({
   checkedOn: z.iso.date("say which day it was checked"),
 });
 
+/** Those the app gets a daily rate for. */
+export const CURRENCIES = ["MUR", "USD", "EUR", "GBP", "ZAR"] as const;
+
 const productSchema = z.object({
   code:          z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/),
   productType:   z.enum(PRODUCT_TYPES),
@@ -102,6 +105,8 @@ const productSchema = z.object({
   minAmount:     z.number().int().min(0),
   maxAmount:     z.number().int().positive().max(10_000_000_000),
   defaultAmount: z.number().int().min(0),
+  /** Currencies it can be asked in; the limits stay in rupees. Rupees only when absent. */
+  currencies:    z.array(z.enum(CURRENCIES)).min(1, "choose at least one currency").optional(),
   minTerm:       z.number().int().min(1),
   maxTerm:       z.number().int().max(600),
   defaultTerm:   z.number().int().min(1),
@@ -179,6 +184,8 @@ function catalogProblems(c: Catalog): string[] {
     if (p.active && !p.info) out.push(`${at}: write its info page before offering it.`);
     if (p.minAmount > p.maxAmount) out.push(`${at}: the minimum amount is above the maximum.`);
     if (p.defaultAmount < p.minAmount || p.defaultAmount > p.maxAmount) out.push(`${at}: the default amount is outside the limits.`);
+    if (p.currencies?.some((c) => c !== "MUR") && (!p.questions.some((q) => q.type === "amount") || p.questions.some((q) => q.type === "financing")))
+      out.push(`${at}: only MUR works here: other currencies need an amount question, and no price split.`);
     if (p.minTerm > p.maxTerm) out.push(`${at}: the shortest term is above the longest.`);
     if (p.defaultTerm < p.minTerm || p.defaultTerm > p.maxTerm) out.push(`${at}: the default term is outside the limits.`);
     for (const a of p.aliases) {
