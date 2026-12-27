@@ -2,13 +2,14 @@
 --
 -- Three things per product, next to "currencies" (0029):
 --  * A price split (home, vehicle, equipment) can be in another currency now: price, loan and deposit are all in it.
---  * "paidInOnly": another currency than rupees only for a client paid in it. For products that read the client's pay.
+--  * "currencyRule": which of its currencies a client can choose. "pay": the one they are paid in. "pay_or_mur": that one or
+--    rupees. "any", or absent: all of them. For products that read the client's pay.
 --  * "currencyNote": what a client reads when the loan is not in the currency of their pay. Without it the app uses its own.
 --
--- Loans repaid in instalments get MUR, USD, EUR and GBP with paidInOnly. Cards and overdrafts stay in rupees.
+-- Loans repaid in instalments get MUR, USD, EUR and GBP with "pay". Cards and overdrafts stay in rupees.
 --
--- Adding a currency to a product on offer, or lifting paidInOnly, takes a second admin: it opens the product to more, as
--- wider limits do. The app must know paidInOnly first; its database refuses what this doesn't allow.
+-- Adding a currency to a product on offer, or loosening the rule, takes a second admin: it opens the product to more, as
+-- wider limits do. The app must know currencyRule first; its database refuses what this doesn't allow.
 SET LOCAL ROLE app_admin_owner;
 SET LOCAL search_path = pg_catalog;
 
@@ -24,27 +25,29 @@ BEGIN
   IF c <> '["MUR"]' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d->'questions') q WHERE q->>'type' IN ('amount', 'financing')) THEN
     PERFORM catalog._fail(p_where, 'only MUR works here: other currencies need an amount question');
   END IF;
-  IF d ? 'paidInOnly' AND jsonb_typeof(d->'paidInOnly') <> 'boolean' THEN
-    PERFORM catalog._fail(p_where, 'paidInOnly is yes or no');
+  IF d ? 'currencyRule' AND (jsonb_typeof(d->'currencyRule') <> 'string' OR d->>'currencyRule' NOT IN ('pay', 'pay_or_mur', 'any')) THEN
+    PERFORM catalog._fail(p_where, 'the currency rule is pay, pay_or_mur or any');
   END IF;
-  IF (d->>'paidInOnly')::boolean AND d->>'productType' NOT IN ('personal_loan','mortgage','leasing','sme_loan','business_loan','credit_card','overdraft') THEN
-    PERFORM catalog._fail(p_where, 'only a loan, a card or an overdraft asks what the client is paid in');
-  END IF;
-  -- A client paid in euros can always turn to rupees; without them, somebody paid in rupees could ask for nothing.
-  IF (d->>'paidInOnly')::boolean AND NOT coalesce(c ? 'MUR', true) THEN
-    PERFORM catalog._fail(p_where, 'keep MUR: a client paid in rupees could not ask for this');
+  IF coalesce(d->>'currencyRule', 'any') <> 'any' THEN
+    IF d->>'productType' NOT IN ('personal_loan','mortgage','leasing','sme_loan','business_loan','credit_card','overdraft') THEN
+      PERFORM catalog._fail(p_where, 'only a loan, a card or an overdraft asks what the client is paid in');
+    END IF;
+    IF NOT coalesce(c ? 'MUR', true) THEN
+      PERFORM catalog._fail(p_where, 'keep MUR: a client paid in rupees could not ask for this');
+    END IF;
   END IF;
   IF d ? 'currencyNote' AND (jsonb_typeof(d->'currencyNote') <> 'string' OR length(btrim(d->>'currencyNote')) NOT BETWEEN 1 AND 240) THEN
     PERFORM catalog._fail(p_where, 'the exchange rate warning can have up to 240 characters');
   END IF;
 END $$;
 
-/** The currencies a product takes, and whether it takes them from anyone. */
+/** Another currency, or a looser rule about who can choose it. */
 CREATE FUNCTION catalog._opens_currency(p_old jsonb, p_new jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT NOT coalesce(p_old->'currencies', '["MUR"]') @> coalesce(p_new->'currencies', '["MUR"]')
-      OR (coalesce((p_old->>'paidInOnly')::boolean, false) AND NOT coalesce((p_new->>'paidInOnly')::boolean, false)
-          AND coalesce(p_new->'currencies', '["MUR"]') <> '["MUR"]')
+      OR (coalesce(p_new->'currencies', '["MUR"]') <> '["MUR"]'
+          AND array_position(ARRAY['pay', 'pay_or_mur', 'any'], coalesce(p_new->>'currencyRule', 'any'))
+            > array_position(ARRAY['pay', 'pay_or_mur', 'any'], coalesce(p_old->>'currencyRule', 'any')))
 $$;
 
 DO $do$
@@ -62,7 +65,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(7461022);   -- one catalogue change at a time, as in 0022
   FOR p IN SELECT * FROM catalog.product WHERE doc->>'productType' IN ('personal_loan','mortgage','leasing','sme_loan','business_loan')
              AND NOT doc ? 'currencies' LOOP   -- staff may have chosen already
-    n := p.doc || '{"currencies": ["MUR", "USD", "EUR", "GBP"], "paidInOnly": true}';
+    n := p.doc || '{"currencies": ["MUR", "USD", "EUR", "GBP"], "currencyRule": "pay"}';
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(n->'questions') q WHERE q->>'type' IN ('amount', 'financing'));
     PERFORM catalog._check_product(n);
     UPDATE catalog.product SET doc = n, version = version + 1, updated_at = clock_timestamp(), updated_by = NULL WHERE code = p.code;

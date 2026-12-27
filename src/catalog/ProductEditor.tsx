@@ -147,9 +147,14 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           <span className="hint">The list next to the amount. It starts on the client's own: MUR in Mauritius. The amounts above stay in MUR and are
             converted at the day's rate; a currency without a recent rate is left out.</span></fieldset>
         {READS_PAY.has(p.productType) && (p.currencies ?? ["MUR"]).some((c) => c !== "MUR") && <>
-          <label className="check"><input type="checkbox" checked={p.paidInOnly ?? false} onChange={(e) => set({ paidInOnly: e.target.checked || undefined })} />
-            Only for clients paid in that currency</label>
-          <p className="hint">Someone paid in EUR can ask in MUR or EUR. Someone paid in MUR sees MUR only. Untick it and anyone can take the exchange rate risk.</p>
+          <div className="fld"><label htmlFor="p-fxrule">Which one a client can choose</label>
+            <select id="p-fxrule" value={p.currencyRule ?? "any"} onChange={(e) => set({ currencyRule: e.target.value as CatalogProduct["currencyRule"] })}>
+              <option value="pay">Same as their salary only</option>
+              <option value="pay_or_mur">Same as their salary, or MUR</option>
+              <option value="any">Any of the currencies above</option>
+            </select>
+            <span className="hint">They repay in the same currency. Paid in a currency that isn't ticked, or has no recent rate: MUR, with the warning below.
+              A looser choice needs a second admin.</span></div>
           <div className="fld"><label htmlFor="p-fxnote">Exchange rate warning (optional)</label>
             <textarea id="p-fxnote" rows={2} maxLength={240} value={p.currencyNote ?? ""} onChange={(e) => set({ currencyNote: e.target.value || undefined })}
               placeholder="You are paid in EUR and would repay in MUR. If the exchange rate moves, your repayments can take more of your pay." />

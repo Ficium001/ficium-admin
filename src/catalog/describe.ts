@@ -6,7 +6,8 @@ export const mur = (n: number) => `MUR ${new Intl.NumberFormat("en-MU").format(n
 /** Which currencies it can be asked in, in words. */
 export function currencies(p: CatalogProduct): string {
   const all = p.currencies ?? ["MUR"];
-  return p.paidInOnly && all.length > 1 ? `MUR, or ${all.filter((c) => c !== "MUR").join(", ")} for a client paid in it` : all.join(", ");
+  const who = all.length > 1 ? p.currencyRule : "any";
+  return all.join(", ") + (who === "pay" ? ": the one the client is paid in" : who === "pay_or_mur" ? ": the one the client is paid in, or MUR" : "");
 }
 
 /** What a request changes, in a sentence or two. */
