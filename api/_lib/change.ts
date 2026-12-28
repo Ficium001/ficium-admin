@@ -10,6 +10,7 @@
  * Snapshots are plain JSON objects built only from portal state, never from
  * the browser.
  */
+import { MARKET_FIELDS, MARKET_KEYS, marketWords, type MarketRules } from "./market-fields.js";
 import type { PortalCall } from "./portal-call.js";
 import { describeModel, modelOf, type ModelLike } from "./fee-model.js";
 
@@ -39,15 +40,11 @@ type Application = {
 
 type DocType = {
   code: string; label: string; description: string | null; is_mandatory: boolean;
-  applies_to: string[] | null; sort_order: number; retired_at: string | null;
+  applies_to: string[] | null; countries?: string[] | null; sort_order: number; retired_at: string | null;
 };
 
 type Product = { code: string; label: string; active: boolean; enabled: boolean };
-type Country = { country: string; name: string; apr_label: string; apr_note: string; apr_method: string };
-/** Plain words for the two ways of working out a yearly cost. */
-const APR_METHOD: Record<string, string> = {
-  nominal: "Monthly cost × 12", effective: "Monthly cost, compounded",
-};
+type Country = { country: string; name: string } & MarketRules;
 
 export class ChangeError extends Error {}
 
@@ -55,6 +52,7 @@ export const INSTITUTION_TYPE_LABEL: Record<string, string> = {
   commercial_bank: "Commercial banks", fintech: "Fintechs", micro_credit: "Micro-credit", leasing: "Leasing",
   insurance: "Insurance", cooperative: "Cooperatives", other: "Other",
 };
+const inCountries = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "Every country");
 const appliesTo = (v: unknown) => (Array.isArray(v) && v.length
   ? v.map((t) => INSTITUTION_TYPE_LABEL[String(t)] ?? String(t)).join(", ") : "Every bank");
 
@@ -149,7 +147,7 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const all = (await portal("query", { op: "markets.list", args: {} }, actor)) as Country[];
       const c = all.find((x) => x.country === args.country);
       if (!c) throw new ChangeError("That country was not found in the portal");
-      return { name: c.name, apr_label: c.apr_label, apr_note: c.apr_note, apr_method: c.apr_method };
+      return { name: c.name, ...Object.fromEntries(MARKET_KEYS.filter((k) => k in args).map((k) => [k, c[k]])) };
     }
     case "holidays.set": {
       const all = (await portal("query", { op: "holidays.list", args: {} }, actor)) as Holidays[];
@@ -160,7 +158,7 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       const all = (await portal("query", { op: "doc_types.list", args: {} }, actor)) as DocType[];
       const t = all.find((x) => x.code === args.code);
       return t ? { exists: true, label: t.label, description: t.description ?? null, is_mandatory: t.is_mandatory,
-        applies_to: t.applies_to ?? null, sort_order: t.sort_order, retired: t.retired_at != null } : { exists: false };
+        applies_to: t.applies_to ?? null, countries: t.countries ?? null, sort_order: t.sort_order, retired: t.retired_at != null } : { exists: false };
     }
     case "institution.provision": {
       const apps = (await portal("query", { op: "access_requests.list", args: { status: "open" } }, actor)) as Application[];
@@ -258,11 +256,10 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
     case "market.set":
       return [
         { field: "Country", before: null, after: String(s.name) },
-        { field: "Name clients see", before: String(s.apr_label), after: a("apr_label") },
-        { field: "Explanation", before: String(s.apr_note) || "None", after: a("apr_note") || "None" },
-        { field: "Worked out as", before: APR_METHOD[String(s.apr_method)] ?? String(s.apr_method),
-          after: APR_METHOD[String(args.apr_method)] ?? a("apr_method") },
-        { field: "Applies to", before: null, after: "Offers made or improved after approval. Existing offers keep their wording and figure" },
+        ...MARKET_KEYS.filter((k) => k in args).map((k) => ({ field: MARKET_FIELDS[k].label, before: marketWords(k, s[k]), after: marketWords(k, args[k]) })),
+        ...(args.reviewed_by ? [{ field: "Rules reviewed by", before: null, after: a("reviewed_by") }] : []),
+        { field: "Applies to", before: null, after: args.status === "draft" ? "New offers in this country stop. Offers already made stand"
+          : "Offers made or improved after approval. Existing offers keep their wording and figure" },
       ];
     case "holidays.set": {
       const was = (s.days ?? {}) as Record<string, string>, now = args.days as Record<string, string>;
@@ -287,6 +284,7 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
         { field: "Required to bid", before: had ? (s.is_mandatory ? "Yes" : "No (optional)") : null,
           after: args.is_mandatory ? "Yes" : "No (optional)" },
         { field: "Applies to", before: had ? appliesTo(s.applies_to) : null, after: appliesTo(args.applies_to) },
+        { field: "Countries", before: had ? inCountries(s.countries) : null, after: inCountries(args.countries) },
         { field: "Description", before: had ? (s.description ? String(s.description) : "None") : null,
           after: args.description ? String(args.description) : "None" },
         { field: "Status", before: had ? status(s.retired) : null, after: status(args.retired) },
@@ -334,7 +332,7 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
   if (op === "institution.set_anonymous_bids" && before.anonymous_bids_allowed === args.allowed) {
     throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
   }
-  if (op === "market.set" && ["apr_label", "apr_note", "apr_method"].every((k) => before[k] === args[k])) {
+  if (op === "market.set" && MARKET_KEYS.every((k) => !(k in args) || before[k] === args[k])) {
     throw new ChangeError("Nothing would change");
   }
   if (op === "holidays.set" && before.checked && sameDays(before.days as Record<string, string>, args.days as Record<string, string>)) {

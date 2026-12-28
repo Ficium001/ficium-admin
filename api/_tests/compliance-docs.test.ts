@@ -62,7 +62,7 @@ describe("/api/compliance: required documents and staff uploads", () => {
     const params = db.calls[0]!.params as any[];
     expect(params.slice(0, 3)).toEqual(["doc_type.set", "board_resolution", "Board resolution"]);
     expect(params[3]).toEqual({ code: "board_resolution", label: "Board resolution", is_mandatory: true,
-      applies_to: ["commercial_bank"], sort_order: 0, retired: false });
+      applies_to: ["commercial_bank"], countries: null, sort_order: 0, retired: false });
     expect(params[5]).toEqual({ exists: false });
     expect(params[6].rows).toContainEqual({ field: "Document", before: "New document type", after: "Board resolution" });
     expect(params[6].rows).toContainEqual({ field: "Applies to", before: null, after: "Commercial banks" });

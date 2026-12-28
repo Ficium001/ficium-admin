@@ -1,4 +1,5 @@
 import type { ChangeRow } from "../shared/ChangeTable";
+import type { MarketRules } from "../../api/_lib/market-fields";
 import { apiFetch } from "../auth/client";
 
 type Entitlement = { module_code: string; status: string; plan_tier: string; valid_to: string | null };
@@ -73,8 +74,8 @@ export const loadProducts = (institutionId: string) => ofBank<BankProduct[]>("pr
 export type Country = {
   country: string; name: string; currency: string; status: "live" | "draft";
   apr_label: string; apr_note: string; apr_method: "nominal" | "effective";
-  updated_at: string; live_offers: number | string;
-};
+  reviewed_by?: string | null; updated_at: string; live_offers: number | string; banks?: number | string;
+} & Partial<Omit<MarketRules, "status" | "apr_label" | "apr_note" | "apr_method">>;
 /** The public holidays of one country and year (portal-api db/145). */
 export type Holidays = {
   id: string; country: string; name: string; year: number; days: Record<string, string>; source: string;
