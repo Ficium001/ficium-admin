@@ -18,7 +18,7 @@ export function QuizEditor({ state, onSaved, onCancel }: { state: State; onSaved
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const products: CatalogProduct[] = state.products.map((r) => r.doc);
-  const problems = quizProblems(q, products);
+  const problems = quizProblems(q, products, state.currency);
   const setQuestion = (i: number, patch: Partial<CatalogQuiz["questions"][number]>) =>
     setQ((x) => ({ ...x, questions: x.questions.map((y, j) => j === i ? { ...y, ...patch } : y) }));
   const setBucket = (i: number, patch: Partial<CatalogQuiz["buckets"][number]>) =>
@@ -26,7 +26,7 @@ export function QuizEditor({ state, onSaved, onCancel }: { state: State; onSaved
 
   const save = async () => {
     setBusy(true); setError("");
-    try { onSaved(await saveQuiz(q, state.quiz.version, reason.trim())); }
+    try { onSaved(await saveQuiz(state.country, q, state.quiz.version, reason.trim())); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not save"); }
     finally { setBusy(false); }
   };

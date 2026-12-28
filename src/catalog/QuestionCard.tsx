@@ -15,9 +15,9 @@ const TYPE_LABEL: Record<QuestionType, string> = {
 export const QUESTION_TYPE_OPTIONS = Object.entries(TYPE_LABEL) as [QuestionType, string][];
 
 /** A new question of a type, with what that type needs. */
-export function blankQuestion(type: QuestionType, n: number): CatalogQuestion {
+export function blankQuestion(type: QuestionType, n: number, home: string): CatalogQuestion {
   switch (type) {
-    case "amount":    return { key: "__amount", type, question: "How much do you need?", subtext: "Amount in MUR" };
+    case "amount":    return { key: "__amount", type, question: "How much do you need?", subtext: `Amount in ${home}` };
     case "term":      return { key: "__term", type, question: "Over how many months?" };
     case "financing": return { key: "__amount", type, question: "What does it cost, and how much do you want to finance?",
                                subtext: "Change any figure; the others adjust so they always add up", costKey: "asset_value", costLabel: "Price" };
@@ -37,8 +37,8 @@ const fieldName = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, "_").rep
  * One question of a product. A field that is already saved keeps its name: banks
  * and scoring read it. Remove the question and add a new one to change it.
  */
-export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRemove, first, last }: {
-  q: CatalogQuestion; n: number; locked: boolean; lockedKeys: Set<string>;
+export function QuestionCard({ home, q, n, locked, lockedKeys, onChange, onMove, onRemove, first, last }: {
+  home: string; q: CatalogQuestion; n: number; locked: boolean; lockedKeys: Set<string>;
   onChange: (q: CatalogQuestion) => void; onMove: (dir: -1 | 1) => void; onRemove: () => void;
   first: boolean; last: boolean;
 }) {
@@ -65,7 +65,7 @@ export function QuestionCard({ q, n, locked, lockedKeys, onChange, onMove, onRem
         <div className="two">
           <div className="fld"><label htmlFor={id("type")}>Kind of question</label>
             <select id={id("type")} value={q.type} disabled={locked}
-              onChange={(e) => onChange(blankQuestion(e.target.value as QuestionType, n))}>
+              onChange={(e) => onChange(blankQuestion(e.target.value as QuestionType, n, home))}>
               {QUESTION_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select></div>
           {!system && (

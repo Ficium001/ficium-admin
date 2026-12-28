@@ -2,8 +2,8 @@
  * Product catalogue (app site only). Served by the /api/kyc function file as
  * /api/kyc?module=products.
  *
- *   GET  ?module=products -> { actor, can, published_version, products, quiz, requests, history }
- *   POST ?module=products (every answer is the fresh view, as GET)
+ *   GET  ?module=products&country=KE -> { actor, can, published_version, products, quiz, requests, history }
+ *   POST ?module=products (every answer is the fresh view, as GET; `country` in the body, Mauritius when there is none)
  *     { op: "save",    code, doc, version, reason }   applies now (refused if it needs approval)
  *     { op: "request", code, doc, version, reason }   switching on / wider limits: a second admin approves
  *     { op: "delete",  code, version, reason }
@@ -32,6 +32,9 @@ export const live = (): Deps => ({ requireStaff: (h) => requireStaffIdentity(h),
 
 const CODE = /^[a-z][a-z0-9_-]{1,39}$/;
 const MAX_DOC = 64_000;
+const HOME = "MU";
+/** The country asked for, or null when it isn't one. */
+const countryOf = (v: unknown) => (v === undefined || v === "" ? HOME : typeof v === "string" && /^[A-Z]{2}$/.test(v) ? v : null);
 const view = async (q: Q) => (await q("select api.catalog_view() as v")).rows[0]?.v ?? null;
 const isDoc = (d: unknown) => !!d && typeof d === "object" && !Array.isArray(d) && JSON.stringify(d).length <= MAX_DOC;
 
@@ -47,7 +50,15 @@ export function makeHandler(deps: Deps) {
     }
     const meta = requestMeta(req.headers);
     try {
-      if (req.method === "GET") return res.status(200).json(await deps.withAdmin(staff, meta, view));
+      /** Everything below works in one country's catalogue (row security in the admin DB, 0031_countries). */
+      const run = (country: string, fn: (q: Q) => Promise<unknown>) => deps.withAdmin(staff, meta, async (q) => {
+        if (country !== HOME) await q("select api.catalog_in($1)", [country]);
+        return fn(q);
+      });
+      if (req.method === "GET") {
+        const raw = req.query?.country, country = countryOf(Array.isArray(raw) ? raw[0] : raw);
+        return country ? res.status(200).json(await run(country, view)) : res.status(400).json({ error: "Unknown country" });
+      }
       if (req.method !== "POST") {
         res.setHeader("Allow", "GET, POST");
         return res.status(405).json({ error: "Method not allowed" });
@@ -55,6 +66,8 @@ export function makeHandler(deps: Deps) {
 
       const b = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as Record<string, unknown> | undefined;
       const op = String(b?.op ?? "");
+      const country = countryOf(b?.country);
+      if (!country) return res.status(400).json({ error: "Unknown country" });
       const reason = typeof b?.reason === "string" ? b.reason.trim() : "";
       const note = typeof b?.note === "string" ? b.note.trim() : "";
       const version = Number(b?.version);
@@ -64,7 +77,7 @@ export function makeHandler(deps: Deps) {
         if (!Number.isInteger(version) || version < 1) return res.status(400).json({ error: "version is required" });
         if (op === "reject" && note.length < MIN_REASON) return res.status(400).json({ error: `Give a reason of at least ${MIN_REASON} characters` });
         if (note.length > 2000) return res.status(400).json({ error: "Note is too long" });
-        const v = await deps.withAdmin(staff, meta, async (q) => {
+        const v = await run(country, async (q) => {
           if (op === "approve") await q("select api.catalog_change_approve($1, $2, $3)", [b!.id, version, note || null]);
           if (op === "reject") await q("select api.catalog_change_reject($1, $2, $3)", [b!.id, version, note]);
           if (op === "withdraw") await q("select api.catalog_change_withdraw($1, $2)", [b!.id, version]);
@@ -80,7 +93,7 @@ export function makeHandler(deps: Deps) {
         const codes = b?.codes;
         if (!Array.isArray(codes) || codes.length === 0 || codes.length > 60 || !codes.every((c) => typeof c === "string" && CODE.test(c)))
           return res.status(400).json({ error: "List every product once" });
-        const v = await deps.withAdmin(staff, meta, async (q) => {
+        const v = await run(country, async (q) => {
           await q("select api.catalog_reorder($1::text[], $2)", [codes, reason]);
           return view(q);
         });
@@ -92,7 +105,7 @@ export function makeHandler(deps: Deps) {
 
       if (op === "quiz") {
         if (!isDoc(b?.doc)) return res.status(400).json({ error: "That quiz is not allowed" });
-        const v = await deps.withAdmin(staff, meta, async (q) => {
+        const v = await run(country, async (q) => {
           await q("select api.catalog_save_quiz($1::jsonb, $2, $3)", [JSON.stringify(b!.doc), version, reason]);
           return view(q);
         });
@@ -104,7 +117,7 @@ export function makeHandler(deps: Deps) {
       if (typeof code !== "string" || !CODE.test(code)) return res.status(400).json({ error: "Unknown product" });
 
       if (op === "delete") {
-        const v = await deps.withAdmin(staff, meta, async (q) => {
+        const v = await run(country, async (q) => {
           await q("select api.catalog_delete_product($1, $2, $3)", [code, version, reason]);
           return view(q);
         });
@@ -115,7 +128,7 @@ export function makeHandler(deps: Deps) {
       if (op !== "save" && op !== "request") return res.status(400).json({ error: "Unknown operation" });
       if (!isDoc(b?.doc)) return res.status(400).json({ error: "That product is not allowed" });
       const doc = JSON.stringify(b!.doc);
-      const v = await deps.withAdmin(staff, meta, async (q) => {
+      const v = await run(country, async (q) => {
         if (op === "save") await q("select api.catalog_save_product($1, $2::jsonb, $3, $4)", [code, doc, version, reason]);
         else await q("select api.catalog_change_request($1, $2::jsonb, $3, $4)", [code, doc, version, reason]);
         return view(q);
