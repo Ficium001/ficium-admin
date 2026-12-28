@@ -61,5 +61,6 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0023_bank_products", checksum: "e578bd6581410d3692f88ade41b2d515df811bb538e6601dcf0a71ef689b6716" },
     { version: "0025_answer_days", checksum: "99f43a6d93b5fc8554e7aa22a6b4a12c7c56f1d053fb252ebfa767b8bda31b52" },
     { version: "0026_public_holidays", checksum: "6fc885d41d46b37b546cacdb64eacc396ce1b789332e2a9142b5fd5e654f9acd" },
+    { version: "0027_country_rules", checksum: "96e79d9f5ba79523f8f96c178535397ff13654f0a65a9c7a3fb34dccb85faf1f" },
   ],
 };

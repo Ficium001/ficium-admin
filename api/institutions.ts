@@ -19,7 +19,7 @@
  *               category, e.g. "bid.submit", for four_eyes.lock / four_eyes.unlock)
  *   request   { op: "institution.set_anonymous_bids", allowed, reason }   every bank, no institution_id
  *             or { op: "institution.set_products", institution_id, institution_name, enable, disable, reason }
- *             or { op: "market.set", country, apr_label, apr_note, apr_method, reason }
+ *             or { op: "market.set", country, any of _lib/market-fields.ts, reviewed_by (to open it), reason }
  *             or { op: "holidays.set", country, year, days: { "2027-03-12": "National Day" }, reason }
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
@@ -39,6 +39,7 @@ import { PortalApiError, type PortalCall } from "./_lib/portal-call.js";
 import { invitesSentByPortal } from "./_lib/institution-invite.js";
 import { onlyOn } from "./_lib/site.js";
 import { describeChange, snapshot, ChangeError } from "./_lib/change.js";
+import { MARKET_KEYS, marketProblem, type MarketKey, type MarketValue } from "./_lib/market-fields.js";
 import type { Req, Res } from "./_lib/http.js";
 
 
@@ -70,17 +71,23 @@ class Bad extends Error {}
 const need = (ok: boolean, msg: string) => { if (!ok) throw new Bad(msg); };
 const version = (v: unknown) => { const n = Number(v); need(Number.isInteger(n) && n >= 1, "version is required"); return n; };
 
-/** One country's yearly-cost wording. No bank is involved, so it has its own shape. */
+/** The rules of one country: only what changes. No bank is involved, so it has its own shape. */
 function buildMarket(b: Record<string, unknown>) {
-  const country = str(b.country), label = str(b.apr_label), text = str(b.apr_note), method = str(b.apr_method), reason = str(b.reason);
-  const oneLine = (s: string) => !/\p{Cc}/u.test(s);
+  const country = str(b.country), reason = str(b.reason), reviewer = str(b.reviewed_by);
   need(/^[A-Z]{2}$/.test(country), "country is missing or not valid");
-  need(label.length >= 2 && label.length <= 30 && oneLine(label), "Name: 2-30 characters, on one line");
-  need(text.length <= 300 && oneLine(text), "Explanation: at most 300 characters, on one line");
-  need(method === "nominal" || method === "effective", "Choose how it is worked out");
+  const rules: Partial<Record<MarketKey, MarketValue>> = {};
+  for (const k of MARKET_KEYS) {
+    if (b[k] === undefined) continue;
+    const v = typeof b[k] === "string" ? str(b[k]) : b[k], wrong = marketProblem(k, v);
+    if (wrong) throw new Bad(wrong);
+    rules[k] = v as MarketValue;
+  }
+  need(Object.keys(rules).length > 0, "Nothing would change");
+  const opens = rules.status === "live";
+  need(!opens || (reviewer.length >= 3 && reviewer.length <= 120 && !/\p{Cc}/u.test(reviewer)), "To open a country, say who reviewed its rules");
   need(reason.length >= 10, "Give a reason of at least 10 characters");
   return { op: "market.set", key: `market:${country}`, label: country, reason,
-    args: { country, apr_label: label, apr_note: text, apr_method: method, reason } };
+    args: { country, ...rules, ...(opens && { reviewed_by: reviewer }), reason } };
 }
 
 /** The public holidays of one country and year: every date with its name, whole. */

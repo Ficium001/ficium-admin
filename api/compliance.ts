@@ -74,6 +74,9 @@ export function buildDocType(b: Record<string, unknown>) {
   need(applies === null || (Array.isArray(applies) && applies.length > 0
     && applies.every((t) => INSTITUTION_TYPES.has(String(t))) && new Set(applies).size === applies.length),
     "Applies to: every bank, or a list of institution types");
+  const countries = b.countries == null ? null : b.countries;
+  need(countries === null || (Array.isArray(countries) && countries.length > 0 && countries.every((c) => /^[A-Z]{2}$/.test(String(c)))
+    && new Set(countries).size === countries.length), "Countries: every country, or a list of 2-letter codes");
   const order = b.sort_order == null ? 0 : Number(b.sort_order);
   need(Number.isInteger(order) && order >= 0 && order <= 1000, "Order: 0-1000");
   need(b.retired == null || typeof b.retired === "boolean", "retired must be true or false");
@@ -81,7 +84,7 @@ export function buildDocType(b: Record<string, unknown>) {
   return {
     key: code, label, reason,
     args: { code, label, ...(description && { description }), is_mandatory: b.is_mandatory as boolean,
-            applies_to: applies as string[] | null, sort_order: order, retired: b.retired === true },
+            applies_to: applies as string[] | null, countries: countries as string[] | null, sort_order: order, retired: b.retired === true },
   };
 }
 

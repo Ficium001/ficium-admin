@@ -40,11 +40,11 @@ export const withdrawWaiver = (r: WaiverRequest) => post("waiver_cancel", { id: 
 // ── Required documents (doc_type.set, four-eyes) and staff uploads ─────────────
 export type DocType = {
   id: string; code: string; label: string; description: string | null; is_mandatory: boolean;
-  applies_to: string[] | null; sort_order: number; retired_at: string | null; documents: number | string;
+  applies_to: string[] | null; countries?: string[] | null; sort_order: number; retired_at: string | null; documents: number | string;
 };
 export type DocTypeDraft = {
   code: string; label: string; description: string; is_mandatory: boolean;
-  applies_to: string[] | null; sort_order: number; retired: boolean;
+  applies_to: string[] | null; countries: string[] | null; sort_order: number; retired: boolean;
 };
 export type DocTypeRequest = {
   id: string; op: "doc_type.set"; target_key: string; target_label: string; args: DocTypeDraft;

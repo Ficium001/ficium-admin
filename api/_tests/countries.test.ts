@@ -29,6 +29,26 @@ describe("countries (portal admin site)", () => {
     await expect(describeChange("market.set", { ...mu }, portal() as any, "tok")).rejects.toThrow("Nothing would change");
   });
 
+  it("sends only the rules that change, and shows them in words", async () => {
+    const r = buildRequest({ op: "market.set", country: "MU", acceptance_days: 10, late_charges_required: true, reason: "Set by our lawyer" });
+    expect(r.args).toEqual({ country: "MU", acceptance_days: 10, late_charges_required: true, reason: "Set by our lawyer" });
+    const p = vi.fn(async () => [{ ...mu, acceptance_days: 7, late_charges_required: false }]);
+    const { change } = await describeChange("market.set", r.args, p as any, "tok");
+    expect(change.rows).toContainEqual({ field: "Days to accept after bidding closes", before: "7 days", after: "10 days" });
+    expect(change.rows).toContainEqual({ field: "Offers must state late charges", before: "No", after: "Yes" });
+    expect(change.rows.some((x) => x.field === "Name clients see")).toBe(false);
+  });
+
+  it("opening a country needs who reviewed it", () => {
+    const open = { op: "market.set", country: "KE", status: "live", reason: "Kenya is ready to open" };
+    expect(() => buildRequest(open)).toThrow("who reviewed");
+    expect(buildRequest({ ...open, reviewed_by: "A lawyer in Nairobi" }).args).toMatchObject({ status: "live", reviewed_by: "A lawyer in Nairobi" });
+  });
+
+  it.each([{ acceptance_days: 61 }, { acceptance_days: 1.5 }, { status: "open" }, { locale: "English" }, { late_charges_required: "yes" }, { disclosure: "toString" }])("refuses the rule %j", (over) => {
+    expect(() => buildRequest({ op: "market.set", country: "KE", reason: "Kenya is ready to open", ...over })).toThrow();
+  });
+
   it("stores the request in the admin DB and only reads the portal", async () => {
     const db = fakeAdmin({ "api.change_request_create": { v: { id: "r1", status: "pending" } } }); const p = portal(); const r = res();
     await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p as any })({ method: "POST", headers: H, body: { action: "request", ...ask } }, r);

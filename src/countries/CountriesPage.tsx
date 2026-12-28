@@ -1,11 +1,10 @@
 /**
- * Countries: what banks and borrowers in each country read for the yearly cost of a loan
- * ("APR"), the sentence that explains it, and how it is worked out. A change is four-eyes and
- * applies to offers made or improved after it; existing offers keep theirs.
- * Public holidays have a tab of their own (PublicHolidays.tsx). Opening a country
- * for bidding is not done here: it needs local legal review first.
+ * Countries: every country, and the rules offers follow there (api/_lib/market-fields.ts). A change is four-eyes and
+ * applies to offers made or improved after it; existing offers keep theirs. Opening a country is a change like the
+ * others, and asks who reviewed its rules. Public holidays have a tab of their own (PublicHolidays.tsx).
  */
 import { useState } from "react";
+import { MARKET_FIELDS, MARKET_KEYS, marketProblem, type MarketKey, type MarketRules, type MarketValue } from "../../api/_lib/market-fields";
 import ChangeTable from "../shared/ChangeTable";
 import History from "../shared/History";
 import { useLoad } from "../shared/useLoad";
@@ -28,11 +27,12 @@ export default function CountriesPage() {
     <Page id="countries" tab={tab}>
       {tab === "list" && <List id="countries" label="Countries" items={view.countries} rowKey={(c) => c.country} empty="No countries set up."
         search={(c) => `${c.name} ${c.country} ${c.currency} ${c.apr_label}`} searchHint="Search by country or currency"
-        filters={[{ key: "status", label: "Bidding", options: [{ value: "live", label: "Open" }, { value: "draft", label: "Closed until legal review" }], test: (c, v) => c.status === v }]}
+        filters={[{ key: "status", label: "Bidding", options: [{ value: "live", label: "Open" }, { value: "draft", label: "Closed" }], test: (c, v) => c.status === v }]}
         columns={[
           { key: "name", label: "Country", sort: (c) => c.name, cell: (c) => <strong>{c.name}</strong> },
-          { key: "status", label: "Bidding", sort: (c) => c.status, cell: (c) => <span className={`pill ${c.status === "live" ? "ok" : ""}`}>{c.status === "live" ? "Open" : "Closed until legal review"}</span> },
+          { key: "status", label: "Bidding", sort: (c) => c.status, cell: (c) => <span className={`pill ${c.status === "live" ? "ok" : ""}`}>{c.status === "live" ? "Open" : "Closed"}</span> },
           { key: "currency", label: "Currency", sort: (c) => c.currency, cell: (c) => c.currency },
+          { key: "banks", label: "Banks", num: true, sort: (c) => Number(c.banks ?? 0), cell: (c) => String(c.banks ?? "—") },
           { key: "label", label: "Clients read", sort: (c) => c.apr_label, cell: (c) => c.apr_label },
           { key: "method", label: "Worked out as", sort: (c) => c.apr_method, cell: (c) => METHOD[c.apr_method] },
         ]}
@@ -47,40 +47,52 @@ export default function CountriesPage() {
   );
 }
 
-function CountryForm({ c, onCancel, onDone }: { c: Country; onCancel: () => void; onDone: () => void }) {
-  const [label, setLabel] = useState(c.apr_label);
-  const [note, setNote] = useState(c.apr_note);
-  const [method, setMethod] = useState(c.apr_method);
+/** Every rule of a country, in the order somebody sets it up. */
+export function CountryForm({ c, onCancel, onDone }: { c: Country; onCancel: () => void; onDone: () => void }) {
+  // A rule the bank API does not send yet can't be changed here.
+  const keys = MARKET_KEYS.filter((k) => c[k] !== undefined);
+  const [draft, setDraft] = useState<Partial<MarketRules>>(() => Object.fromEntries(keys.map((k) => [k, c[k]!])));
+  const [reviewer, setReviewer] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const id = (k: string) => `${k}-${c.country}`;
-  const changed = label.trim() !== c.apr_label || note.trim() !== c.apr_note || method !== c.apr_method;
-  const ok = changed && label.trim().length >= 2 && reason.trim().length >= 10;
+  const clean = (v: MarketValue | undefined) => (typeof v === "string" ? v.trim() : v);
+  const changed = keys.filter((k) => clean(draft[k]) !== c[k]);
+  const wrong = changed.map((k) => marketProblem(k, clean(draft[k]))).find(Boolean)
+    ?? (Number(draft.default_validity_days ?? 0) > Number(draft.max_validity_days ?? Infinity) ? "An offer's usual validity cannot be longer than the longest one." : null);
+  const opens = draft.status === "live" && c.status !== "live";
+  const ok = changed.length > 0 && !wrong && reason.trim().length >= 10 && (!opens || reviewer.trim().length >= 3);
+  const set = (k: MarketKey, v: MarketValue) => setDraft((d) => ({ ...d, [k]: v }));
+  const method = draft.apr_method as Country["apr_method"];
   return (
     <form className="confirm" onSubmit={async (e) => {
       e.preventDefault(); if (!ok) return; setBusy(true); setErr("");
       try {
-        await ask({ op: "market.set", country: c.country, apr_label: label.trim(), apr_note: note.trim(), apr_method: method, reason: reason.trim() });
+        await ask({ op: "market.set", country: c.country, ...Object.fromEntries(changed.map((k) => [k, clean(draft[k])])),
+          ...(opens && { reviewed_by: reviewer.trim() }), reason: reason.trim() });
         onDone();
       } catch (x) { setErr((x as Error).message); setBusy(false); }
     }}>
-      <label htmlFor={id("label")}>Name clients see</label>
-      <input type="text" id={id("label")} maxLength={30} value={label} onChange={(e) => setLabel(e.target.value)} />
-      <label htmlFor={id("note")}>Explanation (optional)</label>
-      <textarea id={id("note")} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value.replace(/\s*\n\s*/g, " "))} />
-      <label htmlFor={id("method")}>Worked out as</label>
-      <select id={id("method")} value={method} onChange={(e) => setMethod(e.target.value as Country["apr_method"])}>
-        {(["nominal", "effective"] as const).map((m) => <option key={m} value={m}>{METHOD[m]}</option>)}
-      </select>
+      {keys.map((k) => { const f = MARKET_FIELDS[k], id = `${k}-${c.country}`, v = draft[k]; return (
+        <div className="fld" key={k}>
+          {f.kind === "yes_no"
+            ? <label className="check"><input type="checkbox" checked={v === true} onChange={(e) => set(k, e.target.checked)} /> {f.label}</label>
+            : <><label htmlFor={id}>{f.label}{f.kind === "number" && ` (${f.unit})`}</label>
+              {f.kind === "choice" ? <select id={id} value={String(v)} onChange={(e) => set(k, e.target.value)}>{Object.entries(f.options).map(([x, l]) => <option key={x} value={x}>{l}</option>)}</select>
+                : f.kind === "number" ? <input id={id} type="number" min={f.min} max={f.max} value={Number.isNaN(v) ? "" : Number(v)} onChange={(e) => set(k, e.target.valueAsNumber)} />
+                : <input id={id} type="text" maxLength={f.max} value={String(v)} onChange={(e) => set(k, e.target.value)} />}</>}
+          {"hint" in f && <span className="hint">{f.hint}</span>}
+        </div>); })}
       <p className="hint">{EXAMPLE[method]}.</p>
-      <p className="hint">Clients will read: <strong>{label.trim() || "…"}, fees included</strong>{note.trim() && `. ${note.trim()}`}</p>
+      {opens && <><p className="consequence" role="note">Banks in {c.name} can make offers as soon as a second admin approves.</p>
+        <label htmlFor={`by-${c.country}`}>Who reviewed these rules?</label>
+        <input type="text" id={`by-${c.country}`} maxLength={120} placeholder="Name and role" value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></>}
       {method !== c.apr_method && Number(c.live_offers) > 0 && (
         <p className="hint">{String(c.live_offers)} live offer{Number(c.live_offers) === 1 ? " keeps its" : "s keep their"} current figure, so clients may compare offers worked out in two ways until those end.</p>
       )}
-      <label htmlFor={id("reason")}>Why?</label>
-      <textarea id={id("reason")} rows={2} maxLength={500} placeholder="Legal advice, regulation or date" value={reason} onChange={(e) => setReason(e.target.value)} />
-      {err && <p className="err" role="alert">{err}</p>}
+      <label htmlFor={`reason-${c.country}`}>Why?</label>
+      <textarea id={`reason-${c.country}`} rows={2} maxLength={500} placeholder="Legal advice, regulation or date" value={reason} onChange={(e) => setReason(e.target.value)} />
+      {(wrong ?? err) && <p className="err" role="alert">{wrong ?? err}</p>}
       <div className="actions">
         <button type="button" className="ghost" disabled={busy} onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary" disabled={!ok || busy}>{busy ? "Sending…" : "Send for approval"}</button>
