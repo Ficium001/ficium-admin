@@ -43,11 +43,12 @@ export function bankEnv(bank: string, env: Env = process.env): Env {
 }
 
 const LISTS = new Set(["institutions.list", "compliance.overview", "documents.list", "audit.search", "commission.rules", "traffic.banks"]);
-const FOR_ALL = new Set(["doc_type.set", "market.set", "institution.set_anonymous_bids", "api_channel.pause", "api_channel.resume"]);
+const FOR_ALL = new Set(["doc_type.set", "market.set", "holidays.set", "institution.set_anonymous_bids", "api_channel.pause", "api_channel.resume"]);
 const BY_ID = new Set(["document.download", "document.review", "commission.end", "traffic.calls"]);
 /** Reads that are the same everywhere, except for one figure that each copy counts for itself: [key, figure]. */
 const COUNTED: Record<string, [string, string]> = {
   "groups.list": ["slug", "active_members"], "markets.list": ["country", "live_offers"], "doc_types.list": ["code", "documents"],
+  "holidays.list": ["id", "banks"],
 };
 
 const newest = (a: Row, b: Row) => String(b.occurred_at).localeCompare(String(a.occurred_at));

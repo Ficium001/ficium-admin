@@ -20,6 +20,7 @@
  *   request   { op: "institution.set_anonymous_bids", allowed, reason }   every bank, no institution_id
  *             or { op: "institution.set_products", institution_id, institution_name, enable, disable, reason }
  *             or { op: "market.set", country, apr_label, apr_note, apr_method, reason }
+ *             or { op: "holidays.set", country, year, days: { "2027-03-12": "National Day" }, reason }
  *   approve   { id, version, note? }   four-eyes: never the person who asked
  *   reject    { id, version, note }
  *   withdraw  { id, version }
@@ -82,6 +83,23 @@ function buildMarket(b: Record<string, unknown>) {
     args: { country, apr_label: label, apr_note: text, apr_method: method, reason } };
 }
 
+/** The public holidays of one country and year: every date with its name, whole. */
+function buildHolidays(b: Record<string, unknown>) {
+  const country = str(b.country), year = Number(b.year), reason = str(b.reason);
+  need(/^[A-Z]{2}$/.test(country), "country is missing or not valid");
+  need(Number.isInteger(year) && year >= 2020 && year <= 2100, "year is missing or not valid");
+  need(typeof b.days === "object" && b.days !== null && !Array.isArray(b.days), "days are missing");
+  const given = Object.entries(b.days as Record<string, unknown>).map(([d, n]) => [d, str(n)] as const).sort(([x], [y]) => x.localeCompare(y));
+  need(given.length >= 3 && given.length <= 40, "A year has 3 to 40 public holidays");
+  for (const [d, n] of given) {
+    const at = new Date(`${d}T00:00:00Z`);
+    need(/^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === d && d.startsWith(`${year}-`), `${d} is not a date in ${year}`);
+    need(n.length >= 1 && n.length <= 100 && !/\p{Cc}/u.test(n), `Give ${d} a name of up to 100 characters`);
+  }
+  need(reason.length >= 10, "Give a reason of at least 10 characters");
+  return { op: "holidays.set", key: `holidays:${country}:${year}`, label: `${country} ${year}`, reason, args: { country, year, days: Object.fromEntries(given), reason } };
+}
+
 /** Product codes, in a fixed order so the same choice always makes the same request. */
 function codes(v: unknown): string[] {
   need(v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((c) => typeof c === "string" && PRODUCT.test(c))), "A product code is not valid");
@@ -99,6 +117,7 @@ export function buildRequest(b: Record<string, unknown>) {
   }
   const op = str(b.op), iid = str(b.institution_id), name = str(b.institution_name), reason = str(b.reason);
   if (op === "market.set") return buildMarket(b);
+  if (op === "holidays.set") return buildHolidays(b);
   need(OPS.has(op), "Unknown change");
   need(UUID.test(iid), "institution_id is missing or not valid");
   need(name.length > 0 && name.length <= 200, "institution_name is required");
@@ -185,7 +204,14 @@ export function makeHandler(deps: Deps) {
         if (one(req.query?.view) === "countries") {
           const asked = await deps.withAdmin(staff, meta, async (q) =>
             (await q("select api.change_request_list(null, 'market.') as v")).rows[0]?.v ?? []);
-          return res.status(200).json({ requests: asked, countries: await deps.portal("query", { op: "markets.list", args: {} }, actor) });
+          const holidaysAsked = await deps.withAdmin(staff, meta, async (q) =>
+            (await q("select api.change_request_list(null, 'holidays.') as v")).rows[0]?.v ?? []);
+          const [countries, holidays] = await Promise.all([
+            deps.portal("query", { op: "markets.list", args: {} }, actor),
+            // An older portal-api answers "unknown op": the tab says so, the page still works.
+            deps.portal("query", { op: "holidays.list", args: {} }, actor).catch(() => null),
+          ]);
+          return res.status(200).json({ requests: [...asked, ...holidaysAsked], countries, holidays });
         }
         if (one(req.query?.view) === "groups") {
           return res.status(200).json({ groups: await deps.portal("query", { op: "groups.list", args: {} }, actor) });

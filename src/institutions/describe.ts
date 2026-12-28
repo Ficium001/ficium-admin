@@ -4,6 +4,7 @@ import type { ChangeRequest } from "./api";
 export const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 export const describe = (r: ChangeRequest) =>
   r.op === "institution.provision" ? `Create ${r.target_label}`
+  : r.op === "holidays.set" ? `Public holidays: ${r.target_label}`
   : r.op === "market.set" ? `Yearly cost wording: ${r.target_label}`
   : r.op === "institution.invite_admin" ? `Invite an admin to ${r.target_label}`
   : r.op === "institution.approve" ? `Approve ${r.target_label}`

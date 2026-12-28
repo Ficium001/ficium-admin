@@ -24,6 +24,7 @@ type Inst = {
   active_members: number | string; entitlements: Ent[]; bid_disclosure?: string; answer_days?: number;
   portal_slug?: string | null; keycloak_realm?: string | null;
 };
+type Holidays = { country: string; name: string; year: number | string; days: Record<string, string>; checked: boolean };
 type Rule = ModelLike & {
   rule_id: string; institution_id: string | null; product_code: string | null; rate: string | null;
   effective_from: string; ended_on: string | null;
@@ -150,6 +151,11 @@ export async function snapshot(op: string, args: Record<string, unknown>, portal
       if (!c) throw new ChangeError("That country was not found in the portal");
       return { name: c.name, apr_label: c.apr_label, apr_note: c.apr_note, apr_method: c.apr_method };
     }
+    case "holidays.set": {
+      const all = (await portal("query", { op: "holidays.list", args: {} }, actor)) as Holidays[];
+      const y = all.find((x) => x.country === args.country && Number(x.year) === args.year);
+      return y ? { exists: true, name: y.name, days: y.days, checked: y.checked } : { exists: false };
+    }
     case "doc_type.set": {
       const all = (await portal("query", { op: "doc_types.list", args: {} }, actor)) as DocType[];
       const t = all.find((x) => x.code === args.code);
@@ -258,6 +264,20 @@ export function rows(op: string, args: Record<string, unknown>, s: Snapshot): Ch
           after: APR_METHOD[String(args.apr_method)] ?? a("apr_method") },
         { field: "Applies to", before: null, after: "Offers made or improved after approval. Existing offers keep their wording and figure" },
       ];
+    case "holidays.set": {
+      const was = (s.days ?? {}) as Record<string, string>, now = args.days as Record<string, string>;
+      const words = (d: Record<string, string>, not: Record<string, string>) =>
+        Object.keys(d).sort().filter((k) => not[k] !== d[k]).map((k) => `${day(k)} ${d[k]}`).join(", ") || "None";
+      const status = (checked: unknown) => (checked ? "Checked by Ficium" : "Loaded online, not checked");
+      return [
+        { field: "Country and year", before: null, after: `${String(s.name ?? args.country)} ${String(args.year)}` },
+        { field: "Days off", before: s.exists ? `${Object.keys(was).length} days` : "No list yet", after: `${Object.keys(now).length} days` },
+        { field: "Added or renamed", before: null, after: words(now, was) },
+        { field: "Removed or renamed", before: words(was, now), after: null },
+        { field: "Status", before: s.exists ? status(s.checked) : null, after: status(true) },
+        { field: "Applies to", before: null, after: "Every bank in the country that doesn't work on public holidays. Deadlines of deals under way move" },
+      ].filter((r) => !(r.field.includes("renamed") && (r.after ?? r.before) === "None"));
+    }
     case "doc_type.set": {
       const had = s.exists === true;
       const status = (retired: unknown) => (retired ? "Retired" : "In use");
@@ -297,6 +317,11 @@ function provisionAdmins(args: Record<string, unknown>, s: Snapshot): Array<{ na
   return out;
 }
 
+const sameDays = (a: Record<string, string>, b: Record<string, string>) => {
+  const k = Object.keys(a);
+  return k.length === Object.keys(b).length && k.every((d) => a[d] === b[d]);
+};
+
 /** For a new request: freeze what it is now and what it will be. */
 export async function describeChange(op: string, args: Record<string, unknown>, portal: PortalCall, actor: string) {
   const before = await snapshot(op, args, portal, actor);
@@ -310,6 +335,9 @@ export async function describeChange(op: string, args: Record<string, unknown>, 
     throw new ChangeError(`Anonymous bids are already ${args.allowed ? "on" : "off"}`);
   }
   if (op === "market.set" && ["apr_label", "apr_note", "apr_method"].every((k) => before[k] === args[k])) {
+    throw new ChangeError("Nothing would change");
+  }
+  if (op === "holidays.set" && before.checked && sameDays(before.days as Record<string, string>, args.days as Record<string, string>)) {
     throw new ChangeError("Nothing would change");
   }
   if (op === "institution.set_products") {

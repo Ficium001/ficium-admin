@@ -77,8 +77,8 @@ export const PORTAL_NAV: Group[] = [
       tabs: t(["rates", "Rates"], ["past", "Past rates"], ["statement", "Statements"], ["history", "History"]) },
   ] },
   { label: "Platform", items: [
-    { key: "countries", label: "Countries", icon: "Globe", words: "market apr wording", about: "What banks and borrowers read for the yearly cost of a loan, country by country.",
-      tabs: t(["list", "Countries"], ["history", "History"]) },
+    { key: "countries", label: "Countries", icon: "Globe", words: "market apr wording public holidays calendar days off", about: "What banks and borrowers read for the yearly cost of a loan, and the public holidays banks don't work, country by country.",
+      tabs: t(["list", "Countries"], ["holidays", "Public holidays"], ["history", "History"]) },
     { key: "roles", label: "Bank roles", icon: "IdCard", words: "groups permissions", about: "The role templates bank users are given. They apply to every bank, so they change only through a reviewed release." },
   ] },
   { label: "Access", items: ACCESS },
