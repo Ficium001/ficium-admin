@@ -82,8 +82,9 @@ const PORTAL: Source[] = [
     })) },
   { area: "Countries", load: async () => {
       const v = await banks.loadCountries();
+      const name = (code: string) => v.countries.find((c) => c.country === code)?.name ?? code;
       return pendingOnly(v.requests).map((r) => bankItem("Countries", "countries/list",
-        `Yearly cost wording: ${v.countries.find((c) => c.country === r.target_label)?.name ?? r.target_label}`, r));
+        r.op === "holidays.set" ? `Public holidays: ${name(r.target_label.slice(0, 2))}${r.target_label.slice(2)}` : `Yearly cost wording: ${name(r.target_label)}`, r));
     } },
 ];
 

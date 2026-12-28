@@ -27,7 +27,7 @@ export type ChangeRequest = {
     | "institution.move_to_own_realm"
     | "institution.set_products"
     | "four_eyes.lock" | "four_eyes.unlock"
-    | "market.set"
+    | "market.set" | "holidays.set"
     | "institution.provision";   // shown here once decided (created on the Applications page)
   target_key: string; target_label: string;
   args: Record<string, unknown>; reason: string; status: "pending" | "approved" | "rejected" | "cancelled";
@@ -75,11 +75,20 @@ export type Country = {
   apr_label: string; apr_note: string; apr_method: "nominal" | "effective";
   updated_at: string; live_offers: number | string;
 };
-export async function loadCountries(): Promise<{ countries: Country[]; requests: ChangeRequest[] }> {
+/** The public holidays of one country and year (portal-api db/145). */
+export type Holidays = {
+  id: string; country: string; name: string; year: number; days: Record<string, string>; source: string;
+  /** By Ficium. Until then the list follows the online source by itself. */
+  checked: boolean;
+  /** What the online source says, where it differs from the checked list. */
+  online: Record<string, string> | null; online_at: string | null; updated_at: string; banks: number | string;
+};
+type CountriesView = { countries: Country[]; requests: ChangeRequest[]; holidays: Holidays[] | null };
+export async function loadCountries(): Promise<CountriesView> {
   const r = await apiFetch("/api/institutions?view=countries");
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
-  return body as { countries: Country[]; requests: ChangeRequest[] };
+  return body as CountriesView;
 }
 export const ask = (b: Record<string, unknown>) => post("request", b);
 export type Invite = { email_sent: boolean } | { error: string };

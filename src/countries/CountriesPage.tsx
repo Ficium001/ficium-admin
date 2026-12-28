@@ -1,13 +1,15 @@
 /**
  * Countries: what banks and borrowers in each country read for the yearly cost of a loan
  * ("APR"), the sentence that explains it, and how it is worked out. A change is four-eyes and
- * applies to offers made or improved after it; existing offers keep theirs. Opening a country
+ * applies to offers made or improved after it; existing offers keep theirs.
+ * Public holidays have a tab of their own (PublicHolidays.tsx). Opening a country
  * for bidding is not done here: it needs local legal review first.
  */
 import { useState } from "react";
 import ChangeTable from "../shared/ChangeTable";
 import History from "../shared/History";
 import { useLoad } from "../shared/useLoad";
+import { PublicHolidays } from "./PublicHolidays";
 import { ask, loadCountries, type Country } from "../institutions/api";
 import List from "../ui/List";
 import Page, { Pending, WaitingNote, useTab } from "../ui/Page";
@@ -38,8 +40,9 @@ export default function CountriesPage() {
           <p>{c.apr_note || "No explanation is shown to clients."} <span className="muted">{EXAMPLE[c.apr_method]}.</span></p>
           {w ? <WaitingNote id={w.id} /> : <CountryForm c={c} onCancel={close} onDone={() => { close(); void reload(); }} />}
         </div>; }} />}
+      {tab === "holidays" && <PublicHolidays view={view} reload={reload} />}
       {tab === "history" && <History id="countries-history" items={view.requests.filter((r) => r.status !== "pending").map((r) => ({
-        id: r.id, title: nameOf(r.target_label), outcome: r.status, by: r.checker_email, asked: r.maker_email, when: r.decided_at, reason: r.reason, note: r.decision_note, body: <ChangeTable r={r} decided /> }))} />}
+        id: r.id, title: r.op === "holidays.set" ? `Public holidays, ${nameOf(r.target_label.slice(0, 2))}${r.target_label.slice(2)}` : nameOf(r.target_label), outcome: r.status, by: r.checker_email, asked: r.maker_email, when: r.decided_at, reason: r.reason, note: r.decision_note, body: <ChangeTable r={r} decided /> }))} />}
     </Page>
   );
 }

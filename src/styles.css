@@ -219,6 +219,9 @@ a.ghost, a.primary { display: inline-flex; align-items: center; text-decoration:
 .form { display: grid; gap: 14px; } .form h2:not(:first-child) { margin-top: 14px; padding-top: 20px; border-top: 1px solid var(--line); }
 .fld { display: grid; gap: 5px; align-content: start; } .fld label, .fld legend, .confirm label { font-size: .9rem; font-weight: 600; }
 :is(.fld, .confirm) :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) { width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; font-weight: 400; }
+.holidays { display: grid; gap: 8px; } .holidays legend { font-size: .9rem; font-weight: 600; margin-bottom: 6px; } .holidays > button { justify-self: start; }
+.confirm .holiday { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 620px) { .confirm .holiday { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); } .confirm .holiday input[type="text"] { grid-column: 1 / -1; grid-row: 2; } }
 :is(.fld, .confirm) :is(input, select, textarea):hover:not(:disabled) { border-color: var(--faint); } :is(.fld, .confirm) :is(input, select, textarea):disabled { background: var(--wash); }
 .fld textarea, .confirm textarea { resize: vertical; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; }
