@@ -11,6 +11,7 @@ const M: Marketplace = {
   by_product: [{ product: "personal_loan", posted: 2, with_bid: 2, accepted: 2, requested_amount: 700_000 }],
   weekly: [{ week: "2026-11-09", posted: 1, with_bid: 1, accepted: 1 }, { week: "2026-11-16", posted: 2, with_bid: 0, accepted: 0 }],
   now: { open: 2, open_no_bid_24h: 1, oldest_no_bid_hours: 72 },
+  left_out: null,
 };
 const state = (m: Partial<Marketplace> = {}): Loaded => ({ actor: "kj@ficium.net", marketplace: { ...M, ...m } });
 const render = (s: Loaded, tab = "overview") => renderToStaticMarkup(<MarketplaceView tab={tab} state={s} days={30} busy={false} error="" onDays={() => undefined} />);
@@ -33,6 +34,13 @@ describe("Marketplace page", () => {
     expect(t).toMatch(/Amount accepted MUR 700k of MUR 5\.7m requested/);
     expect(text(state(), "products")).toMatch(/Personal loan 2 2 \(100%\) 2 MUR 700k/);
     expect(t).toMatch(/Accepted, then declined by the bank 1/);
+  });
+
+  it("shows which banks clients leave out, and only when there are any", () => {
+    expect(text(state())).not.toContain("Banks clients leave out");
+    const t = text(state({ left_out: { requests: 3, clients: 1, banks: [{ name: "Harbour Bank", country: "MU", requests: 3, clients: 1 }] } }));
+    expect(t).toMatch(/3 of 4 requests in the last 30 days were kept from at least one bank\. 1 client has a list/);
+    expect(t).toMatch(/Harbour Bank MU 3 1/);
   });
 
   it("says so plainly when nothing was posted", () => {

@@ -7,7 +7,7 @@
  * The request → bid → acceptance funnel: how many requests were posted, how many got a bid, how
  * fast, how many were accepted, how many the bank then declined, and the open requests still
  * waiting for a first bid after 24 hours. The borrower app owns the numbers and returns totals
- * only (no borrower, request or bank), over its signed admin channel
+ * only (no borrower or request; banks by name only for how often clients leave them out), over its signed admin channel
  * (/api/internal?op=admin-app, action "marketplace"). Never a database connection.
  *
  * Permission: traffic.view, the monitoring permission the Services and API traffic pages use,
@@ -29,10 +29,13 @@ export type Funnel = { posted: number; relisted: number; with_bid: number; accep
 export type Spread = { median: number | null; p90: number | null };
 export type ProductRow = { product: string; posted: number; with_bid: number; accepted: number; requested_amount: number };
 export type Week = { week: string; posted: number; with_bid: number; accepted: number };
+export type LeftOutRow = { name: string; country: string; requests: number; clients: number };
 export type Marketplace = {
   generated_at: string; days: number; funnel: Funnel; hours_to_first_bid: Spread; hours_to_acceptance: Spread;
   status: Record<string, number>; by_product: ProductRow[]; weekly: Week[];
   now: { open: number; open_no_bid_24h: number; oldest_no_bid_hours: number | null };
+  /** Banks clients keep their requests from. Null: this borrower app doesn't say yet. */
+  left_out: { requests: number; clients: number; banks: LeftOutRow[] } | null;
 };
 
 export class MarketplaceError extends Error {
@@ -68,6 +71,12 @@ export function cleanMarketplace(raw: any): Marketplace {
       week: /^\d{4}-\d{2}-\d{2}$/.test(String(w?.week)) ? String(w.week) : "", posted: n(w?.posted), with_bid: n(w?.with_bid), accepted: n(w?.accepted),
     })).filter((w: Week) => w.week),
     now: { open: n(raw?.now?.open), open_no_bid_24h: n(raw?.now?.open_no_bid_24h), oldest_no_bid_hours: orNull(raw?.now?.oldest_no_bid_hours) },
+    left_out: raw?.left_out ? {
+      requests: n(raw.left_out.requests), clients: n(raw.left_out.clients),
+      banks: (Array.isArray(raw.left_out.banks) ? raw.left_out.banks.slice(0, 200) : []).map((b: any) => ({
+        name: String(b?.name ?? "").slice(0, 200), country: word(b?.country, 2), requests: n(b?.requests), clients: n(b?.clients),
+      })),
+    } : null,
   };
 }
 
