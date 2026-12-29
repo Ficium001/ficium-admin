@@ -34,7 +34,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0028_product_info", checksum: "f747e0373a6b9c7e39333ca9d7cfbcb4c2dd3d04abaca309c3c3c47e81e18d90" },
     { version: "0029_product_currencies", checksum: "e3419edbbdb17903e63abc901176703cad1555d914c1784aff98e4d58cd6efaa" },
     { version: "0030_loan_currencies", checksum: "3c12ca5415df396cd9914a266160adeb53831e9ad67f445bb0aeaca0ae299a8e" },
-    { version: "0032_choose_banks", checksum: "a79dbf9e3418cd47018a790f3dbdc242b24a9ec0f3c0c0d75a0237b05f196f88" },
+    { version: "0032_choose_banks", checksum: "633548b31f5b7032fcbaeed1b2d52662bac575daa125b317b10ce71631d700ac" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },
