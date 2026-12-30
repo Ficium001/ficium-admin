@@ -35,7 +35,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 SELECT (api.catalog_view()->'quiz'->'doc'->>'enabled')::boolean;
-SELECT (api.catalog_view()->>'published_version')::int = 3;
+SELECT (api.catalog_view()->>'published_version')::int = 4;
 SELECT (SELECT p->'doc' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') AS leasing \gset
 COMMIT;
 
@@ -45,7 +45,7 @@ SELECT (api.catalog_save_product('leasing', jsonb_set(:'leasing'::jsonb, '{quest
 RESET ROLE;
 SELECT (SELECT payload->'doc'->'products' FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1)
        @> '[{"code":"leasing","questions":[{},{},{"question":"Over how many months will you repay?"}]}]';
-SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 4;
+SELECT (SELECT aggregate_version FROM outbox.event WHERE topic = 'catalog.published' ORDER BY created_at DESC LIMIT 1) = 5;
 SET ROLE :api_role;
 COMMIT;
 
@@ -116,7 +116,7 @@ COMMIT;
 BEGIN; SELECT api.begin_session('sub-pj', 'pj@ficium.net', 'r4', NULL, 't') IS NOT NULL;
 SELECT (api.catalog_change_approve(:'req', 1, 'checked with the bank panel'))->>'status' = 'approved';
 SELECT (SELECT (p->'doc'->>'maxAmount')::numeric FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing') = 8000000;
-SELECT (api.catalog_view()->>'published_version')::int = 5;
+SELECT (api.catalog_view()->>'published_version')::int = 6;
 COMMIT;
 
 -- 4. Narrowing applies at once.
