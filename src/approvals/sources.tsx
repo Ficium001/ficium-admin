@@ -24,6 +24,7 @@ import * as settings from "../settings/api";
 import { show } from "../settings/show";
 import * as catalog from "../catalog/api";
 import { describe as describeProduct } from "../catalog/describe";
+import * as faqs from "../faqs/api";
 import * as releases from "../releases/api";
 import { NAME as PLATFORM, impact, raises, termsRows } from "../releases/terms";
 
@@ -120,6 +121,13 @@ const APP: Source[] = [
   { area: "Products", load: async () => { const v = await catalog.load(); return pendingOnly(v.requests).map((r): Approval => ({
       ...asked(r, v.can.approve), area: "Products", page: "products/list", title: r.new_doc.label,
       body: <ul className="bullets">{describeProduct(r).map((d) => <li key={d}>{d}</li>)}</ul>, ...decider(catalog.decide, r),
+    })); } },
+  { area: "Common questions", load: async () => { const v = await faqs.load(); return v.faqs.filter((f) => f.waiting_by).map((f): Approval => ({
+      id: f.id, area: "Common questions", page: "faqs/list", title: `${f.shown ? "New text" : "Show clients"}: ${f.question}`,
+      maker: f.waiting_by!, mine: f.mine, can: v.can.approve && !f.edited_by_me, blocked: f.edited_by_me ? "You wrote this text, so someone else must approve it." : undefined,
+      reason: `Show this to clients in ${f.country}`, created_at: f.waiting_since!,
+      body: <ChangeTable r={{ change: { rows: (["topic", "question", "answer"] as const).map((k) => ({ field: faqs.NAMES[k], before: f.shown?.[k] ?? null, after: f[k] })) } }} hint={null} />,
+      consequence: "Clients see it within a minute.", approveLabel: "Approve: show it", ...decider(faqs.decide, f),
     })); } },
   { area: "App releases", load: async () => { const v = await releases.load(); return pendingOnly(v.requests).map((r): Approval => ({
       ...asked(r, v.can_approve), area: "App releases", page: "releases/versions", title: `Version policy: ${PLATFORM[r.platform]}`, grave: raises(r),

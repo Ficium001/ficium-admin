@@ -55,6 +55,8 @@ export const APP_NAV: Group[] = [
   { label: "App", items: [
     { key: "settings", label: "App settings", icon: "SlidersHorizontal", words: "configuration parameters", about: "How the borrower app behaves. Making it safer applies at once; making it less safe needs a second admin.",
       tabs: t(["settings", "Settings"], ["history", "History"]) },
+    { key: "faqs", label: "Common questions", icon: "MessageCircleQuestionMark", words: "faq fixie answers help", about: "Ready answers clients read next to Fixie, using none of their messages. A second admin approves what they see.",
+      tabs: t(["list", "Questions"], ["history", "History"]) },
     { key: "kyc", label: "KYC settings", icon: "BadgeCheck", words: "identity checks required fields", about: "Which identity checks run, and what a borrower must fill in.",
       tabs: t(["checks", "Checks"], ["fields", "Required fields"], ["history", "History"]) },
     { key: "releases", label: "App releases", icon: "Smartphone", words: "ios android version minimum", about: "Which phone app versions may still run, and how many borrowers are on each.",

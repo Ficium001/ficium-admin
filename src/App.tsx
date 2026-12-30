@@ -12,6 +12,7 @@ import CompliancePage from "./compliance/CompliancePage";
 import CountriesPage from "./countries/CountriesPage";
 import CredentialsPage from "./credentials/CredentialsPage";
 import DataProtectionPage from "./data-protection/DataProtectionPage";
+import FaqsPage from "./faqs/FaqsPage";
 import HomePage from "./home/HomePage";
 import IncidentsPage from "./incidents/IncidentsPage";
 import InstitutionsPage from "./institutions/InstitutionsPage";
@@ -36,7 +37,7 @@ export const PAGES: Record<string, () => ReactNode> = {
   applications: ApplicationsPage, institutions: InstitutionsPage, compliance: CompliancePage, commission: CommissionPage, countries: CountriesPage, roles: RolesPage,
   clients: ClientsPage, reviews: ReviewsPage, cases: CasesPage, privacy: DataProtectionPage,
   marketplace: MarketplacePage, products: ProductsPage, offers: OffersPage, "client-information": ClientInformationPage,
-  settings: SettingsPage, kyc: KycPage, releases: ReleasesPage,
+  settings: SettingsPage, faqs: FaqsPage, kyc: KycPage, releases: ReleasesPage,
   team: TeamPage, credentials: CredentialsPage, services: ServicesPage, incidents: IncidentsPage, traffic: ApiTrafficPage, audit: AuditPage,
 };
 
