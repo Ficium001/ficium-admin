@@ -20,6 +20,14 @@ const setup = (read: Deps["read"] = vi.fn(async () => cleanMarketplace(ANSWER)),
   return { db, read, handler: makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, read }) };
 };
 
+describe("banks clients leave out", () => {
+  it("keeps totals only, and is null from a borrower app that does not count them", () => {
+    expect(cleanMarketplace(ANSWER).left_out).toBeNull();
+    expect(cleanMarketplace({ ...ANSWER, left_out: { requests: 2, clients: "1", client_ids: ["x"], banks: [{ name: "Harbour Bank", country: "MU", requests: 2, clients: 1, who: "Asha" }] } }).left_out)
+      .toEqual({ requests: 2, clients: 1, banks: [{ name: "Harbour Bank", country: "MU", requests: 2, clients: 1 }] });
+  });
+});
+
 describe("marketplace endpoint", () => {
   it("checks the monitoring permission in the admin DB, then asks the borrower app for the window", async () => {
     const { db, read, handler } = setup(); const r = res();
