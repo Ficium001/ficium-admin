@@ -202,6 +202,7 @@ a.row-open strong { color: var(--ink); } tr:hover a.row-open strong { color: var
 .err { color: var(--bad); font-weight: 500; font-size: .92rem; } .fatal { color: var(--bad); font-weight: 500; }
 .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; } .row > .row-open { flex: 1 1 240px; width: auto; }
 .stack { display: grid; gap: 16px; } .stack > * { min-width: 0; }
+.prewrap, .change td { white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; } .actions.left { justify-content: flex-start; }
 .actions button, .ghost, .primary { min-height: 38px; padding: 7px 14px; border-radius: 8px; font-size: .92rem; font-weight: 600; }
 .ghost, .actions button:not(.primary) { background: #fff; border: 1px solid var(--line-2); color: var(--ink); } .ghost:hover:not(:disabled) { border-color: var(--faint); background: #fafafc; }

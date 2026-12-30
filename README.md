@@ -136,6 +136,14 @@ rules with their source, and clients see both. Where the rules come from:
 The other lines are general practice, worded with "usually" where banks differ. The app has the same catalogue built in, for
 when it can't read this one (`ficium`, `requests/catalog/defaults.ts`).
 
+### Common questions
+
+App site, **Common questions**. Ready answers clients read next to Fixie, in the borrower app; they use none of a client's
+messages. Saving changes the draft only: clients keep reading the approved text until a second admin, who neither asked for it
+nor wrote it, approves the new one. Hiding one, or changing the order, applies at once (admin DB, `0033_faqs`; topic `faq.published`).
+Leave out rates and rules that change. *Then asked Fixie* counts clients who read an answer and still asked: a high number
+means the answer isn't clear enough. Counts are totals; nobody is named.
+
 ### Complaints and cases
 
 App site, under **Customers**. Every complaint, problem, question or piece of feedback from a borrower is a
