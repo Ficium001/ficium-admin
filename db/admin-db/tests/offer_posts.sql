@@ -71,6 +71,8 @@ SELECT pg_temp.refused('{"days": 91}', 'days');
 SELECT pg_temp.refused(jsonb_build_object('starts_at', now() + interval '2 years'), 'up to a year');
 SELECT pg_temp.refused('{"image": "https://media-uat.ficium.net/offers/x.webp"}', 'post_image_described');
 SELECT pg_temp.refused('{"image": "https://evil.example/offers/x.webp", "alt": "A red car"}', 'image');
+SELECT pg_temp.refused('{"video": "https://media-uat.ficium.net/offers/12-ab.mp4"}', 'post_video_has_image');
+SELECT pg_temp.refused('{"image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A red car", "video": "https://evil.example/offers/12-ab.mp4"}', 'video');
 SELECT pg_temp.no('A car', 'withdraw', 'nobody is asking');
 SELECT pg_temp.save('A car', pg_temp.car(), true);
 SELECT pg_temp.yes(pg_temp.p('A car')->>'waiting_by' = 'kj@ficium.net' AND (pg_temp.p('A car')->>'mine')::boolean AND pg_temp.sent() IS NULL);
@@ -145,9 +147,9 @@ COMMIT;
 -- An ended one leaves the document after 30 days, and can be deleted. What it was stays in the history.
 SELECT pg_temp.later('A car', '52 days');
 BEGIN; SELECT pg_temp.who('kj');
-SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put money aside", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7}'), true); COMMIT;
+SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put money aside", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7, "image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A jar of coins", "video": "https://media-uat.ficium.net/offers/12-ab.mp4"}'), true); COMMIT;
 BEGIN; SELECT pg_temp.who('pj'); SELECT pg_temp.decide('Put', 'approve');
-SELECT pg_temp.yes(jsonb_array_length(pg_temp.sent()->'posts') = 1 AND pg_temp.sent()->'posts'->0->>'product' = 'savings_plan'); COMMIT;
+SELECT pg_temp.yes(jsonb_array_length(pg_temp.sent()->'posts') = 1 AND pg_temp.sent()->'posts'->0->>'product' = 'savings_plan' AND pg_temp.sent()->'posts'->0->>'video' LIKE '%.mp4'); COMMIT;
 BEGIN; SELECT pg_temp.who('kj');
 SELECT pg_temp.yes(api.offer_post_delete((pg_temp.p('A car')->>'id')::uuid, (pg_temp.p('A car')->>'version')::bigint)::text = '' AND pg_temp.p('A car') IS NULL);
 SELECT pg_temp.yes(api.offer_posts_view()->'history'->0->>'action' = 'offer_post.deleted' AND api.offer_posts_view()->'history'->0->'post'->>'title' = 'A car or a motorcycle');
@@ -167,10 +169,10 @@ SELECT pg_temp.expect_error('SELECT api.offer_category_save(NULL, ''Extra 7'')',
 
 -- At most 100 go out, ended ones of the last 30 days included: the app takes a document of up to 256 KB, and this one is as long as it gets.
 RESET ROLE;
-INSERT INTO offers.post (country, category, product, title, text, image, alt, amount, term, days, updated_by, shown)
-SELECT 'MU', 'home', 'leasing', repeat('é', 60), repeat('é', 400), 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp', repeat('é', 200), 800000, 60, 14, :'kj',
+INSERT INTO offers.post (country, category, product, title, text, image, video, alt, amount, term, days, updated_by, shown)
+SELECT 'MU', 'home', 'leasing', repeat('é', 60), repeat('é', 400), 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp', 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.mp4', repeat('é', 200), 800000, 60, 14, :'kj',
        jsonb_build_object('category', 'home', 'product', 'leasing', 'title', repeat('é', 60), 'text', repeat('é', 400), 'image', 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp',
-         'alt', repeat('é', 200), 'amount', 800000, 'term', 60, 'days', 14, 'from', now() - interval '20 days', 'until', now() - interval '6 days') FROM generate_series(1, 99);
+         'video', 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.mp4', 'alt', repeat('é', 200), 'amount', 800000, 'term', 60, 'days', 14, 'from', now() - interval '20 days', 'until', now() - interval '6 days') FROM generate_series(1, 99);
 SET ROLE :api_role;
 SELECT pg_temp.save('One too', pg_temp.car('{"title": "One too many"}'), true);
 COMMIT;

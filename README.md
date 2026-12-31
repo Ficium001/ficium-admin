@@ -119,7 +119,7 @@ can't be offered without its page (admin DB, `0028_product_info`). **Currencies*
 rupees. The app's database converts at the day's rate and refuses what is outside them; so does each bank's.
 For a loan, *Which one a client can choose* starts on the currency of their salary only (`0030_loan_currencies`): the loan,
 the offers and the repayments are all in it. Adding a currency to a product on offer, or loosening that, takes a second admin.
-*Most of the pay that loans may take* decides which offers are under *Fits my pay* in the app: see *Offers*.
+*Most of the pay that loans may take* decides which offers the app marks *Fits your pay*: see *Offers*.
 
 *Last checked on* is the day somebody last compared the
 rules with their source, and clients see both. Where the rules come from:
@@ -406,7 +406,7 @@ draft ──ask──► waiting ──a second admin approves──► on show,
                   └──rejected, with a reason──► draft      └──taken off, with a reason──► ended
 ```
 
-- **What it has:** a category, a product, a title, a text, how many days it is shown and, if you like, a first day and a picture.
+- **What it has:** a category, a product, a title, a text, how many days it is shown and, if you like, a first day, a picture or a video.
   The days start with the approval, or on that first day. Nothing has to be done at the end: the app knows when each one stops.
 - **Four-eyes:** the second admin neither asked for it nor last edited it. Saving changes the draft only: clients keep the approved
   one until the new one is approved, and its days go on from where they started. Taking one off needs a reason and no second admin.
@@ -414,17 +414,21 @@ draft ──ask──► waiting ──a second admin approves──► on show,
   names no bank and promises nothing, also in the picture, is for the second admin to check.
 - **Categories** have their own tab. They only sort what is there, so a new name or order applies without a second admin.
 - **Fits my pay:** a loan has an example, an amount and a number of months. The app works out the monthly cost at the product's
-  *example rate*, adds what the client repays now, and shows the offer under *Fits my pay* while that stays within the product's
-  *Most of the pay that loans may take* (Products; `0035_pay_share`). Everything else is under *Others*: nothing is hidden, and nobody
-  is refused. It is worked out on the client's phone and kept nowhere. Home loans start at 50%, the Bank of Mauritius's limit; other
+  *example rate*, adds what the client repays now, and marks the offer *Fits your pay* while that stays within the product's
+  *Most of the pay that loans may take* (Products; `0035_pay_share`). A client can filter by it. Nothing is hidden otherwise, and nobody
+  is refused. It is worked out on the client's phone and kept nowhere, and the tab never writes out what the client earns. Home loans start at 50%, the Bank of Mauritius's limit; other
   loans to a person at 40%, Ficium's own choice; business loans have none. Raising it takes a second admin.
-- **Counts** come from the app, as totals since each offer was first shown: opened, requests begun from it, those with a bank's offer,
-  accepted, and deals done. No client, request or bank is named, and banks are not told where a request came from.
+- **Reporting** has its own tab: views, phones reached, opened, saved, shared, video played and watched to the end, requests, and what
+  came of them up to deals done. For 7, 30 or 90 days or 12 months, by day or week, by offer, category and format, and as a CSV file.
+  The app counts, in totals: no client, request or bank is named, and banks are not told where a request came from. A view is half of
+  the offer on the screen for a second, once in 30 minutes. *Phones reached* is the first view on a phone or browser, kept on it.
 - Up to 100 offers go out, those that ended in the last 30 days included: the app takes a document of up to 256 KB.
-- **Pictures** go to the R2 bucket `ficium-media-<env>`, served at `media<suffix>.ficium.net` (path `offers/<uuid>.<ext>`, unguessable,
-  create-only so an approved one can't be swapped). The API writes with an R2 token for that one bucket (Doppler: `R2_*`,
-  `MEDIA_PUBLIC_URL`). JPEG, PNG or WebP, up to 2 MB, content checked against the declared type. Missing or partial R2 settings fail
-  closed. The app shows pictures from that host only.
+- **Pictures and videos** go to the R2 bucket `ficium-media-<env>`, served at `media<suffix>.ficium.net` (path `offers/<uuid>.<ext>`,
+  unguessable, create-only so an approved one can't be swapped). The API (`/api/offer-media`) writes with an R2 token for that one bucket
+  (Doppler: `R2_*`, `MEDIA_PUBLIC_URL`). JPEG, PNG or WebP up to 2 MB, or MP4 with H.264 up to 20 MB and 60 seconds, checked against
+  the declared type. The app shows them from that host only. A video has a picture until it plays: a still is made if none is given. It
+  plays without sound while it is on the screen, and not by itself for a client whose phone asks for less movement or data.
+  Missing or partial R2 settings fail closed.
 
 Banks' adverts ended with `0036`. `offers.offer` keeps them as a record, and `public.offer_listing` in the App DB stays for older apps, empty.
 

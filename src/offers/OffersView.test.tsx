@@ -4,7 +4,9 @@ import type { Use } from "../../api/offers";
 import type { Post, Product, State } from "./api";
 import { changeRows, differs, fitsWhom, statusOf } from "./describe";
 import { OffersView } from "./OffersPage";
+import { ReportView, reportCsv, rowsOf } from "./OffersReport";
 
+const counts = { viewed: 200, people: 80, opened: 20, saved: 4, shared: 2, played: 0, finished: 0, asked: 2, answered: 1, accepted: 1, done: 1 };
 const NOW = Date.parse("2027-01-10T08:00:00Z");
 const draft = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car.", amount: 800_000, term: 60, days: 14 };
 const shown = (from: string, until: string) => ({ ...draft, from, until });
@@ -39,18 +41,43 @@ describe("offers page", () => {
   it("says whose pay an example fits, as the app does it", () => {
     // 800,000 over 60 months at 9%: 16,607 a month, 40% of 41,518.
     expect(fitsWhom(leasing, 800_000, 60)).toMatch(/About MUR 16,607 a month at the example rate of 9%.*MUR 41,51[78] or more/);
-    expect(fitsWhom({ ...leasing, maxPaySharePct: undefined }, 800_000, 60)).toContain("never under");
+    expect(fitsWhom({ ...leasing, maxPaySharePct: undefined }, 800_000, 60)).toContain("never marks");
     expect(fitsWhom({ ...leasing, productType: "savings_plan" }, 800_000, 60)).toBeNull();
   });
 
   it("offers writing to those who may, and never shows counts it doesn't have as zero", () => {
     expect(view(state([post()]))).toContain("New offer");
     expect(view(state([post()], { can: { change: false, approve: true } }))).not.toContain("New offer");
-    expect(view(state([post()]), "list", { a: { opened: 9, asked: 2, answered: 1, accepted: 1, done: 0 } })).toContain("Requests");
+    expect(view(state([post()]), "list", { posts: { a: { ...counts, viewed: 90 } }, days: [] })).toContain("Views");
     const without = view(state([post()]), "list", null, true);
     expect(without).toContain("can&#x27;t be shown right now");
-    expect(without).not.toContain("Deals done");
+    expect(without).not.toContain("Views");
     expect(view(state(), "categories")).toContain("New category");
     expect(view(state([], { can: { change: false, approve: true } }), "categories")).not.toContain("New category");
+  });
+});
+
+describe("offers reporting", () => {
+  const video = { image: "https://media.ficium.net/offers/1.jpg", video: "https://media.ficium.net/offers/1.mp4", alt: "A red car" };
+  const s = state([post(), post({ id: "b", title: "A new draft title", shown: { ...shown("2027-01-05T08:00:00Z", "2099-01-19T08:00:00Z"), ...video, title: "See the car" } }), post({ id: "never", shown: null })]);
+  const use: Use = { posts: { a: counts, b: { ...counts, viewed: 100, played: 60, finished: 25 }, gone: { ...counts, viewed: 5 } }, days: Array.from({ length: 90 }, (_, i) => ({ day: new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10), viewed: 1, opened: 0, saved: 0, shared: 0, asked: 0 })) };
+  const report = (u: Use | null, error?: string) => renderToStaticMarkup(<ReportView state={s} use={u} days={90} onDays={() => {}} error={error} />);
+
+  it("has a row for each offer clients saw, as they saw it, and one for those deleted since", () => {
+    expect(rowsOf(s, use).map((r) => [r.title, r.category, r.format, r.viewed])).toEqual([["A car, new or used", "Vehicle", "Text only", 200], ["See the car", "Vehicle", "Video", 100], ["Deleted offers", "Deleted", "Deleted", 5]]);
+  });
+  it("adds them up, and draws a long period by week", () => {
+    const html = report(use);
+    for (const x of ["305", "on 240 new phones and browsers", "20% of views", "Week from 1 Jan: 6", "By format", "of the step before"]) expect(html).toContain(x);
+    expect(html.match(/weekly-col/g)).toHaveLength(13);
+  });
+  it("never shows a failed or empty load as numbers", () => {
+    expect(report(null, "The borrower app could not be reached")).toContain("can&#x27;t be shown right now");
+    expect(report({ posts: {}, days: [] })).toContain("No client has seen an offer in the last 90 days.");
+  });
+  it("downloads the same rows with a total", () => {
+    const lines = reportCsv(rowsOf(s, use), "90 days").trim().split("\r\n");
+    expect(lines).toHaveLength(7);
+    expect(lines.at(-1)).toBe('"Total","","","","305","240","60","12","6","60","25","6","3","3","3"');
   });
 });

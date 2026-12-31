@@ -2,7 +2,8 @@
  * Offers: what Ficium posts on the Offers tab of the borrower app (app site only). Never a bank's advert.
  *
  *   GET  /api/offers          -> { actor, can, categories, products, posts, history }
- *   GET  /api/offers?use=1    -> { use: { "<id>": { opened, asked, answered, accepted, done } } }   since each was first shown, from the borrower app
+ *   GET  /api/offers?use=1&days=0|7|30|90|365   -> { use: { posts: { "<id>": { viewed, opened, ... } }, days: [{ day, viewed, ... }] } }
+ *     from the borrower app; 0: since each was first shown, without the days
  *   POST /api/offers (every answer is the fresh view, as GET)
  *     { op: "save", id?, version?, country, offer, ask }    changes the draft; with ask, a second admin approves what clients see
  *     { op: "approve" | "reject" | "withdraw", id, version, note? }
@@ -24,23 +25,31 @@ import { onlyOn } from "./_lib/site.js";
 import type { Req, Res } from "./_lib/http.js";
 
 type Env = Record<string, string | undefined>;
-const COUNTS = ["opened", "asked", "answered", "accepted", "done"] as const;
-/** From opened to a finished deal. asked and after count requests. */
-export type Use = Record<string, Record<(typeof COUNTS)[number], number>>;
-export type Reader = () => Promise<Use>;
+/** From seen to a finished deal. people: the first time on a phone or browser. played: three seconds of the video. asked and after count requests. */
+const COUNTS = ["viewed", "people", "opened", "saved", "shared", "played", "finished", "asked", "answered", "accepted", "done"] as const;
+const EACH_DAY = ["viewed", "opened", "saved", "shared", "asked"] as const;
+export type Counts = Record<(typeof COUNTS)[number], number>;
+export type Day = { day: string } & Record<(typeof EACH_DAY)[number], number>;
+export type Use = { posts: Record<string, Counts>; days: Day[] };
+export type Reader = (days: number) => Promise<Use>;
+const PERIODS = [0, 7, 30, 90, 365];
+
+const keep = <K extends string>(keys: readonly K[], from: Record<string, unknown> | null) => Object.fromEntries(keys.map((k) => [k, Number(from?.[k]) >= 0 ? Number(from![k]) : 0])) as Record<K, number>;
 
 /** The signed read of the counts; null when this deployment has no channel to the borrower app. */
 export function borrowerApp(env: Env = process.env, f: typeof fetch = fetch): Reader | null {
   const key = env.APP_ADMIN_SYNC_SIGNING_KEY?.trim();
   if (!env.APP_ADMIN_SYNC_URL?.trim() || !key) return null;
-  return async () => {
-    const raw = JSON.stringify({ action: "offers" });
+  return async (days) => {
+    const raw = JSON.stringify({ action: "offers", days });
     const r = await f(appEndpoint("admin-app", env), { method: "POST", body: raw, signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json", "Ficium-Signature": sign(raw, key) } });
     if (!r.ok) throw new Error(`the borrower app answered ${r.status}`);
-    const offers = ((await r.json()) as { offers?: Record<string, Record<string, unknown>> })?.offers ?? {};
-    return Object.fromEntries(Object.entries(offers).filter(([id]) => isUuid(id))
-      .map(([id, u]) => [id, Object.fromEntries(COUNTS.map((k) => [k, Number(u?.[k]) >= 0 ? Number(u[k]) : 0])) as Use[string]]));
+    const got = ((await r.json()) as { offers?: { posts?: Record<string, Record<string, unknown>>; days?: Record<string, unknown>[] | null } })?.offers;
+    return {
+      posts: Object.fromEntries(Object.entries(got?.posts ?? {}).filter(([id]) => isUuid(id)).map(([id, u]) => [id, keep(COUNTS, u)])),
+      days: (got?.days ?? []).filter((d) => /^\d{4}-\d\d-\d\d$/.test(String(d?.day))).map((d) => ({ day: String(d.day), ...keep(EACH_DAY, d) })),
+    };
   };
 }
 
@@ -102,10 +111,12 @@ export function makeHandler(deps: Deps) {
       if (req.method === "GET") {
         const v = await deps.withAdmin(staff, meta, view);   // permission first, also for the counts
         if (!req.query?.use) return res.status(200).json(v);
+        const days = Number(req.query.days ?? 0);
+        if (!PERIODS.includes(days)) return res.status(400).json({ error: "Unknown period" });
         const read = deps.counts();
         if (!read) return res.status(503).json({ error: "The connection to the borrower app is not configured on this deployment" });
         try {
-          return res.status(200).json({ use: await read() });
+          return res.status(200).json({ use: await read(days) });
         } catch (e) {
           console.error("offer counts error", (e as Error)?.message);
           return res.status(502).json({ error: "The borrower app could not be reached" });

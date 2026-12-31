@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import type { Use } from "../../api/offers";
+import type { Counts, Use } from "../../api/offers";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { CATEGORY_LIMITS, LOANS, OFFER_LIMITS } from "../../api/_lib/offers";
+import { CATEGORY_LIMITS, LOANS, MEDIA_LIMITS, OFFER_LIMITS } from "../../api/_lib/offers";
 import ChangeTable from "../shared/ChangeTable";
 import { when } from "../shared/Decide";
 import History from "../shared/History";
@@ -9,7 +9,10 @@ import { useLoad } from "../shared/useLoad";
 import List, { optionsFrom } from "../ui/List";
 import Page, { Pending, WaitingNote, useTab } from "../ui/Page";
 import { go, useParts } from "../ui/route";
-import { load, loadUse, orderCategories, remove, removeCategory, save, saveCategory, stop, uploadImage, type Category, type Draft, type Post, type State } from "./api";
+import { load, loadUse, orderCategories, remove, removeCategory, save, saveCategory, stop, upload, type Category, type Draft, type Post, type State } from "./api";
+import Media from "./Media";
+import OffersReport from "./OffersReport";
+import { stillOf } from "./video";
 import { changeRows, day, differs, draftOf, fitsWhom, isOn, productOf, statusOf } from "./describe";
 
 const BACK = { href: "#offers", label: "Offers" };
@@ -20,13 +23,12 @@ const DONE: Record<string, string> = { "offer_post.saved": "draft saved", "offer
   "offer_category.saved": "category saved", "offer_category.ordered": "order changed", "offer_category.deleted": "category deleted" };
 
 type Run = (fn: () => Promise<State>) => Promise<void>;
-const NONE = { opened: 0, asked: 0, answered: 0, accepted: 0, done: 0 };
 
 /** Marketplace > Offers: what Ficium posts on the app's Offers tab, their categories, and one page to write one. */
 export default function OffersPage() {
   const tab = useTab("offers"), parts = useParts();
   const { data: state, setData, error, reload } = useLoad(load);
-  const { data: use, error: noUse } = useLoad(loadUse);
+  const { data: use, error: noUse } = useLoad(() => loadUse());
   if (!state) return <Pending id="offers" error={error} retry={reload} />;
   const editing = parts[1] === "edit" ? state.posts.find((p) => p.id === parts[2]) : undefined;
   if (editing || parts[1] === "new") return <Editor key={editing ? `${editing.id}:${editing.version}` : "new"} post={editing} state={state} onSaved={(s) => { setData(s); go("offers"); }} />;
@@ -41,7 +43,7 @@ export function OffersView({ state, use, noUse, tab, onChange }: { state: State;
     try { onChange(await fn()); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const label = (p: Draft) => state.categories.find((c) => c.code === p.category)?.label ?? p.category;
-  const uses = (p: Post) => use?.[p.id] ?? NONE;
+  const uses = (p: Post, k: keyof Counts) => use?.posts[p.id]?.[k] ?? 0;
 
   return (
     <Page id="offers" tab={tab} actions={state.can.change && tab === "list" && <a className="primary" href="#offers/new">New offer</a>}>
@@ -61,13 +63,12 @@ export function OffersView({ state, use, noUse, tab, onChange }: { state: State;
             { key: "status", label: "Status", sort: (p) => statusOf(p, state).label, cell: (p) => <span className={`pill ${statusOf(p, state).tone}`}>{statusOf(p, state).label}</span> },
             { key: "until", label: "On show", sort: (p) => p.shown?.until, cell: (p) => (p.shown ? `${day(p.shown.from)} to ${day(p.shown.until)}` : "—") },
             ...(use ? [
-              { key: "opened", label: "Opened", num: true, sort: (p: Post) => uses(p).opened, cell: (p: Post) => uses(p).opened },
-              { key: "asked", label: "Requests", num: true, sort: (p: Post) => uses(p).asked, cell: (p: Post) => uses(p).asked },
-              { key: "done", label: "Deals done", num: true, sort: (p: Post) => uses(p).done, cell: (p: Post) => uses(p).done },
+              ...([["viewed", "Views"], ["opened", "Opened"], ["asked", "Requests"]] as const).map(([key, label]) => ({ key, label, num: true, sort: (p: Post) => uses(p, key), cell: (p: Post) => uses(p, key) })),
             ] : []),
           ]}
-          expand={(p) => <Detail p={p} state={state} uses={use && uses(p)} busy={busy} run={run} />} />
+          expand={(p) => <Detail p={p} state={state} busy={busy} run={run} />} />
       </div>}
+      {tab === "report" && <OffersReport state={state} />}
       {tab === "categories" && <Categories state={state} busy={busy} run={run} />}
       {tab === "history" && <History id="offers-history" items={state.history.map((h) => ({ id: String(h.id), title: h.post?.title ?? h.post?.label ?? "Categories", outcome: DONE[h.action] ?? h.action,
         by: h.actor, when: h.at, reason: h.reason, body: h.post?.text ? <p className="prewrap">{h.post.text}</p> : undefined }))} />}
@@ -75,7 +76,7 @@ export function OffersView({ state, use, noUse, tab, onChange }: { state: State;
   );
 }
 
-function Detail({ p, state, uses, busy, run }: { p: Post; state: State; uses: Use[string] | null; busy: boolean; run: Run }) {
+function Detail({ p, state, busy, run }: { p: Post; state: State; busy: boolean; run: Run }) {
   const [stopping, setStopping] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reason, setReason] = useState("");
@@ -83,9 +84,8 @@ function Detail({ p, state, uses, busy, run }: { p: Post; state: State; uses: Us
 
   return (
     <div className="stack">
-      {p.image && <img className="preview" src={p.image} alt={p.alt ?? ""} />}
+      <Media of={p} />
       {p.shown && differs(p) ? <ChangeTable r={{ change: { rows: changeRows(p, state) } }} hint={null} /> : <p className="prewrap">{p.text}</p>}
-      {uses && p.shown && <p>Opened {uses.opened} times. Requests: {uses.asked}, with an offer from a bank: {uses.answered}, accepted: {uses.accepted}, deals done: {uses.done}.</p>}
       <p className="hint">{fitsWhom(productOf(state, p.product), p.amount, p.term)}</p>
       <p className="hint">Written by {p.updated_by}, {when(p.updated_at)}.</p>
       {p.note && <p className="status warn"><strong>Rejected:</strong> {p.note}</p>}
@@ -164,10 +164,16 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
     setBusy(ask ? "ask" : "save"); setErr("");
     try { onSaved(await save(d as Draft, post?.country ?? COUNTRY, ask, post)); } catch (x) { setErr((x as Error).message); setBusy(""); }
   };
-  const upload = async (file?: File) => {
+  const add = async (what: "image" | "video", file?: File) => {
     if (!file) return;
-    setBusy("image"); setErr("");
-    try { set({ image: await uploadImage(file) }); } catch (x) { setErr((x as Error).message); } finally { setBusy(""); }
+    setBusy(what); setErr("");
+    try {
+      if (what === "image") set({ image: await upload(file) });
+      else {
+        const still = await stillOf(file), video = await upload(file);
+        set({ video, ...(d.image ? {} : { image: await upload(still) }) });
+      }
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(""); }
   };
   const ends = new Date(Math.max(d.starts_at ? Date.parse(d.starts_at) : 0, Date.now()) + (d.days ?? 0) * 86_400_000);
 
@@ -176,7 +182,7 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
       about={post && isOn(post) ? "Clients keep seeing the approved one until a second admin approves this. Its days go on from where they started." : "Clients see it once a second admin approves it."}>
       <form className="panel form" onSubmit={submit}>
         {post?.waiting_by && <p className="status warn">This is waiting for approval. Saving takes the request back.</p>}
-        <p className="status">Name no bank, give no rate and promise nothing, also in the picture. The client asks, and any bank with this product can reply.</p>
+        <p className="status">Name no bank, give no rate and promise nothing, also in the picture or video. The client asks, and any bank with this product can reply.</p>
         <div className="two">
           <div className="fld"><label htmlFor="o-product">Product it opens</label>
             <select id="o-product" required value={d.product ?? ""} onChange={(e) => pick(e.target.value)}>
@@ -207,15 +213,23 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
           <p className="hint">{fitsWhom(product, d.amount, d.term) ?? "The app compares it with each client's pay. They can change both when they ask."}</p>
         </>}
 
-        <h2>Picture (optional)</h2>
-        <div className="fld"><label htmlFor="o-image">JPEG, PNG or WebP, up to 2 MB, 4:3</label>
-          <input id="o-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={!!busy} onChange={(e) => { void upload(e.target.files?.[0]); }} />
-          {busy === "image" && <span className="hint">Uploading…</span>}</div>
+        <h2>Picture or video (optional)</h2>
+        <div className="two">
+          <div className="fld"><label htmlFor="o-image">Picture</label>
+            <input id="o-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={!!busy} onChange={(e) => { void add("image", e.target.files?.[0]); }} />
+            <span className="hint">{busy === "image" ? "Uploading…" : "JPEG, PNG or WebP, up to 2 MB. The app shows it 4:3."}</span></div>
+          <div className="fld"><label htmlFor="o-video">Video</label>
+            <input id="o-video" type="file" accept="video/mp4" disabled={!!busy} onChange={(e) => { void add("video", e.target.files?.[0]); }} />
+            <span className="hint">{busy === "video" ? "Uploading…" : `MP4 (H.264), up to ${MEDIA_LIMITS.videoSeconds} seconds and 20 MB. Square is best. It starts without sound, so put the words on the screen too.`}</span></div>
+        </div>
         {d.image && <>
-          <img className="preview" src={d.image} alt={d.alt ?? ""} />
+          <Media of={d as Draft} />
+          {d.video && <p className="hint">Until it plays, clients see a picture: a still of the video, or the one you upload.</p>}
           <div className="fld"><label htmlFor="o-alt">What it shows, for clients who can't see it</label>
             <input id="o-alt" required minLength={OFFER_LIMITS.alt[0]} maxLength={OFFER_LIMITS.alt[1]} value={d.alt ?? ""} onChange={(e) => set({ alt: e.target.value })} /></div>
-          <div className="actions left"><button type="button" className="ghost" onClick={() => set({ image: null, alt: null })}>Remove the picture</button></div>
+          <div className="actions left">
+            {d.video && <button type="button" className="ghost" onClick={() => set({ video: null })}>Remove the video</button>}
+            <button type="button" className="ghost" onClick={() => set({ image: null, video: null, alt: null })}>{d.video ? "Remove both" : "Remove the picture"}</button></div>
         </>}
 
         <h2>When</h2>

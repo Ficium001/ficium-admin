@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthError } from "../_lib/access.js";
 import { parseOffer } from "../_lib/offers.js";
 import { sign } from "../_lib/portal-api.js";
-import { borrowerApp, makeHandler, type Reader } from "../offers.js";
+import { borrowerApp, makeHandler, type Reader, type Use } from "../offers.js";
 import { fakeAdmin, res, staffOk } from "./admin-harness.js";
 
 const ID = "0193f7a0-0000-7000-8000-000000000001";
 const IMAGE = "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp";
-const OFFER = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car and what you can put down.", image: null, alt: null, amount: 800_000, term: 60, days: 14, starts_at: null };
+const VIDEO = IMAGE.replace(".webp", ".mp4");
+const OFFER = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car and what you can put down.", image: null, video: null, alt: null, amount: 800_000, term: 60, days: 14, starts_at: null };
 const VIEW = { v: { actor: "kj@ficium.net", posts: [] } };
 const setup = (counts: Reader | null = null, fail?: { match: string; err: unknown }) => {
   const db = fakeAdmin({ "api.offer_posts_view": VIEW }, fail), kick = vi.fn(async () => undefined);
@@ -19,13 +20,14 @@ const setup = (counts: Reader | null = null, fail?: { match: string; err: unknow
 describe("an offer", () => {
   it("is trimmed, and keeps only what we know", () => {
     expect(parseOffer({ ...OFFER, title: "  A car, new or used ", bank: "A bank", alt: "left over from a picture" })).toEqual(OFFER);
-    expect(parseOffer({ ...OFFER, image: IMAGE, alt: "A red car", starts_at: "2027-01-05T00:00:00+04:00" })).toMatchObject({ image: IMAGE, alt: "A red car", starts_at: "2027-01-04T20:00:00.000Z" });
+    expect(parseOffer({ ...OFFER, image: IMAGE, video: VIDEO, alt: "A red car", starts_at: "2027-01-05T00:00:00+04:00" })).toMatchObject({ image: IMAGE, video: VIDEO, alt: "A red car", starts_at: "2027-01-04T20:00:00.000Z" });
   });
   it.each([
     [{ category: "" }, "Choose a category"], [{ product: "Leasing!" }, "Choose a product"], [{ title: "x" }, "title"], [{ text: "short" }, "text"],
     [{ title: "From 6.25% a year" }, "Leave out rates"], [{ text: "Only 7 % until Friday comes." }, "Leave out rates"],
     [{ image: "https://evil.example.com/offers/x.png", alt: "A red car" }, "other sites"], [{ image: "https://media.ficium.net.evil.com/offers/x.png", alt: "A red car" }, "other sites"],
-    [{ image: IMAGE }, "Describe the picture"], [{ term: null }, "an amount and a number of months"], [{ amount: "800000" }, "an amount and a number of months"],
+    [{ image: IMAGE }, "Describe the picture"],
+    [{ video: VIDEO }, "A video needs a picture"], [{ image: IMAGE, alt: "A red car", video: IMAGE }, "Upload the video here"], [{ image: IMAGE, alt: "A red car", video: "https://evil.example.com/offers/1.mp4" }, "other sites"], [{ term: null }, "an amount and a number of months"], [{ amount: "800000" }, "an amount and a number of months"],
     [{ days: 0 }, "1 to 90"], [{ days: 91 }, "1 to 90"], [{ days: 1.5 }, "1 to 90"], [{ starts_at: "soon" }, "start date"],
   ])("refuses %j", (patch, why) => { expect(parseOffer({ ...OFFER, ...patch })).toContain(why); });
 });
@@ -75,22 +77,27 @@ describe("offers API", () => {
   });
 
   it("asks the borrower app for the counts only after the permission check", async () => {
-    const all = { opened: 9, asked: 2, answered: 1, accepted: 1, done: 0 }, counts = vi.fn(async () => ({ [ID]: all }));
-    expect((await setup(counts).send("GET", undefined, { use: "1" })).body).toEqual({ use: { [ID]: all } });
+    const all: Use = { posts: {}, days: [] }, counts = vi.fn(async (_days: number) => all);
+    expect((await setup(counts).send("GET", undefined, { use: "1" })).body).toEqual({ use: all });
+    await setup(counts).send("GET", undefined, { use: "1", days: "30" });
+    expect(counts.mock.calls).toEqual([[0], [30]]);
+    expect((await setup(counts).send("GET", undefined, { use: "1", days: "31" })).code).toBe(400);
     const refused = await setup(counts, { match: "posts_view", err: Object.assign(new Error("permission denied: offer.read"), { code: "42501" }) }).send("GET", undefined, { use: "1" });
     expect(refused.code).toBe(403);
-    expect(counts).toHaveBeenCalledTimes(1);
+    expect(counts).toHaveBeenCalledTimes(2);
     expect((await setup().send("GET", undefined, { use: "1" })).code).toBe(503);
     expect((await setup(async () => { throw new Error("down"); }).send("GET", undefined, { use: "1" })).code).toBe(502);
   });
 
   it("signs the read, and keeps only counts from the answer", async () => {
     const env = { APP_ADMIN_SYNC_URL: "https://app.example/api/internal?op=admin-sync", APP_ADMIN_SYNC_SIGNING_KEY: "k" };
-    const f = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ offers: { [ID]: { opened: 9, asked: "<b>", done: 1, bank: "A bank" }, evil: { opened: 1 } } })));
-    expect(await borrowerApp(env, f as never)!()).toEqual({ [ID]: { opened: 9, asked: 0, answered: 0, accepted: 0, done: 1 } });
+    const f = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ offers: { posts: { [ID]: { viewed: 80, opened: 9, asked: "<b>", done: 1, bank: "A bank" }, evil: { opened: 1 } }, days: [{ day: "2027-01-05", viewed: 80, x: 1 }, { day: "<b>" }] } })));
+    expect(await borrowerApp(env, f as never)!(7)).toEqual({
+      posts: { [ID]: { viewed: 80, people: 0, opened: 9, saved: 0, shared: 0, played: 0, finished: 0, asked: 0, answered: 0, accepted: 0, done: 1 } },
+      days: [{ day: "2027-01-05", viewed: 80, opened: 0, saved: 0, shared: 0, asked: 0 }] });
     const [url, init] = f.mock.calls[0]!;
     expect(String(url)).toContain("op=admin-app");
-    expect((init!.headers as Record<string, string>)["Ficium-Signature"]?.split(",")[0]).toBe(sign('{"action":"offers"}', "k").split(",")[0]);
+    expect((init!.headers as Record<string, string>)["Ficium-Signature"]?.split(",")[0]).toBe(sign('{"action":"offers","days":7}', "k").split(",")[0]);
     expect(borrowerApp({})).toBeNull();
   });
 });

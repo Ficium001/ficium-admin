@@ -32,7 +32,8 @@ async function call<T = State>(query = "", init?: RequestInit): Promise<T> {
 const post = (b: Record<string, unknown>) => call("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 export const load = () => call();
-export const loadUse = async () => (await call<{ use: Use }>("?use=1")).use;
+/** The last so many days; 0: since each was first shown. */
+export const loadUse = async (days = 0) => (await call<{ use: Use }>(`?use=1&days=${days}`)).use;
 
 export const save = (offer: Draft, country: string, ask: boolean, p?: Post) => post({ op: "save", country, offer, ask, ...(p ? { id: p.id, version: p.version } : {}) });
 export const stop = (p: Post, reason: string) => post({ op: "stop", id: p.id, version: p.version, reason });
@@ -42,8 +43,8 @@ export const saveCategory = (label: string, code?: string) => post({ op: "catego
 export const orderCategories = (codes: string[]) => post({ op: "category-order", codes });
 export const removeCategory = (code: string) => post({ op: "category-delete", code });
 
-export async function uploadImage(file: File): Promise<string> {
-  const r = await apiFetch("/api/offer-image", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+export async function upload(file: File): Promise<string> {
+  const r = await apiFetch("/api/offer-media", { method: "POST", headers: { "Content-Type": file.type }, body: file });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Upload failed (${r.status})`);
   return body.url as string;

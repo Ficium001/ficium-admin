@@ -4,7 +4,7 @@
 # site's admin API, on the same origin. /sso/* is the Worker (Keycloak sign-in).
 
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://media.ficium.net https://media-uat.ficium.net https://*.supabase.co; connect-src 'self' https://egwobcajdlragubtkpqp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://media.ficium.net https://media-uat.ficium.net https://*.supabase.co; media-src 'self' blob: https://media.ficium.net https://media-uat.ficium.net; connect-src 'self' https://egwobcajdlragubtkpqp.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Robots-Tag: noindex, nofollow

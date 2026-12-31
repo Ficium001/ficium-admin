@@ -52,7 +52,8 @@ CREATE TABLE offers.post (
   title         text NOT NULL CHECK (length(title) BETWEEN 2 AND 60 AND title !~ '%'),
   text          text NOT NULL CHECK (length(text) BETWEEN 10 AND 400 AND text !~ '%'),
   image         text CHECK (image ~ '^https://media(-[a-z]+)?\.ficium\.net/offers/'),
-  alt           text CHECK (length(alt) BETWEEN 5 AND 200),
+  video         text CHECK (video ~ '^https://media(-[a-z]+)?\.ficium\.net/offers/[0-9a-f-]+\.mp4$'),
+  alt           text CHECK (length(alt) BETWEEN 5 AND 200),        -- what the image or the video shows
   amount        bigint,                                  -- a loan's example, to see whose pay it fits
   term          integer,                                 -- in months
   days          integer NOT NULL CHECK (days BETWEEN 1 AND 90),
@@ -66,6 +67,7 @@ CREATE TABLE offers.post (
   updated_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_by    uuid NOT NULL REFERENCES iam.admin_user (id),   -- who last changed the draft
   CONSTRAINT post_image_described CHECK ((image IS NULL) = (alt IS NULL)),
+  CONSTRAINT post_video_has_image CHECK (video IS NULL OR image IS NOT NULL),   -- shown until it plays
   CHECK ((amount IS NULL) = (term IS NULL)),
   CHECK ((waiting_by IS NULL) = (waiting_since IS NULL))
 );
@@ -79,7 +81,7 @@ COMMENT ON TABLE offers.post_state IS 'Version of the document last sent to the 
 
 CREATE FUNCTION offers._draft(p offers.post) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
-  SELECT jsonb_strip_nulls(jsonb_build_object('category', p.category, 'product', p.product, 'title', p.title, 'text', p.text, 'image', p.image, 'alt', p.alt,
+  SELECT jsonb_strip_nulls(jsonb_build_object('category', p.category, 'product', p.product, 'title', p.title, 'text', p.text, 'image', p.image, 'video', p.video, 'alt', p.alt,
     'amount', p.amount, 'term', p.term, 'days', p.days, 'starts_at', p.starts_at))
 $$;
 
@@ -168,7 +170,7 @@ DECLARE a uuid := iam.require('offer.edit'); old offers.post; p offers.post; v_c
 BEGIN
   IF p_id IS NOT NULL THEN old := offers._lock_post(p_id, p_version); p := old; END IF;
   p.category := p_post->>'category'; p.product := p_post->>'product'; p.title := btrim(p_post->>'title'); p.text := btrim(p_post->>'text');
-  p.image := nullif(p_post->>'image', ''); p.alt := nullif(btrim(p_post->>'alt'), ''); p.amount := p_post->>'amount'; p.term := p_post->>'term';
+  p.image := nullif(p_post->>'image', ''); p.video := nullif(p_post->>'video', ''); p.alt := nullif(btrim(p_post->>'alt'), ''); p.amount := p_post->>'amount'; p.term := p_post->>'term';
   p.days := p_post->>'days'; p.starts_at := p_post->>'starts_at';
   PERFORM offers._check_post(p);
   v_changed := p_id IS NULL OR offers._draft(p) <> offers._draft(old);
@@ -176,11 +178,11 @@ BEGIN
     RAISE EXCEPTION 'clients already see this' USING ERRCODE = '22023';
   END IF;
   IF p_id IS NULL THEN
-    INSERT INTO offers.post (country, category, product, title, text, image, alt, amount, term, days, starts_at, waiting_by, waiting_since, updated_by)
-    VALUES (p_post->>'country', p.category, p.product, p.title, p.text, p.image, p.alt, p.amount, p.term, p.days, p.starts_at,
+    INSERT INTO offers.post (country, category, product, title, text, image, video, alt, amount, term, days, starts_at, waiting_by, waiting_since, updated_by)
+    VALUES (p_post->>'country', p.category, p.product, p.title, p.text, p.image, p.video, p.alt, p.amount, p.term, p.days, p.starts_at,
             CASE WHEN p_ask THEN a END, CASE WHEN p_ask THEN clock_timestamp() END, a) RETURNING * INTO p;
   ELSE
-    UPDATE offers.post x SET category = p.category, product = p.product, title = p.title, text = p.text, image = p.image, alt = p.alt, amount = p.amount, term = p.term,
+    UPDATE offers.post x SET category = p.category, product = p.product, title = p.title, text = p.text, image = p.image, video = p.video, alt = p.alt, amount = p.amount, term = p.term,
            days = p.days, starts_at = p.starts_at, waiting_by = CASE WHEN p_ask THEN a END, waiting_since = CASE WHEN p_ask THEN clock_timestamp() END, note = NULL,
            updated_by = CASE WHEN v_changed THEN a ELSE x.updated_by END, updated_at = CASE WHEN v_changed THEN clock_timestamp() ELSE x.updated_at END, version = x.version + 1
      WHERE x.id = p_id RETURNING * INTO p;

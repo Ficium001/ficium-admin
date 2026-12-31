@@ -182,7 +182,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           <div className="fld"><label htmlFor="p-share">Most of the pay that loans may take (%, optional)</label>
             <input id="p-share" type="number" min={10} max={100} value={p.maxPaySharePct ?? ""}
               onChange={(e) => set({ maxPaySharePct: e.target.value === "" ? undefined : Math.round(Number(e.target.value)) })} />
-            <span className="hint">All the client's loans together, this one included. Offers up to it are under "Fits my pay" in the app; it blocks nothing. Empty: not checked. Raising it needs a second admin.</span></div>
+            <span className="hint">All the client's loans together, this one included. The app marks offers up to it "Fits your pay"; it blocks nothing. Empty: not checked. Raising it needs a second admin.</span></div>
         </div>}
         <p className="hint">The database refuses a request outside these limits too, not just the app.</p>
 
