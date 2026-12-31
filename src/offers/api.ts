@@ -1,35 +1,50 @@
-import type { OfferInput } from "../../api/_lib/offers";
+import type { Use } from "../../api/offers";
+import type { OfferDraft } from "../../api/_lib/offers";
 import { apiFetch } from "../auth/client";
 
-type Status = "draft" | "approved" | "published" | "withdrawn";
-export type Offer = OfferInput & {
-  id: string; status: Status; version: number; created_by: string; created_at: string;
-  updated_by: string; updated_at: string; approved_by: string | null; approved_at: string | null;
-  self_approved: boolean | null; published_by: string | null; published_at: string | null;
-  withdrawn_by: string | null; withdrawn_at: string | null; is_live: boolean; live_until: string | null;
-  listed: boolean; listed_version: number | null;
+export type Category = { code: string; label: string; used: number };
+/** What the form needs of a product (Setup > Products). */
+export type Product = {
+  code: string; label: string; productType: string; active: boolean;
+  minAmount: number; maxAmount: number; defaultAmount: number; minTerm: number; maxTerm: number; defaultTerm: number;
+  exampleRatePct?: number; maxPaySharePct?: number;
 };
-export type FieldChange = { field: string; before: string | null; after: string | null };
-export type Change = { id: number; changed_at: string; actor: string; action: string; reason: string | null; changes?: FieldChange[] };
-export type SinceApproval = { since: "new" | "last_approval"; last_approved_at: string | null; last_approved_by: string | null; rows: FieldChange[] };
+/** Fields without a value are left out. */
+export type Draft = Pick<OfferDraft, "category" | "product" | "title" | "text" | "days"> & Partial<OfferDraft>;
+export type Post = Draft & {
+  id: string; country: string; version: number;
+  /** As approved, with the moments it starts and ends. Null: clients never saw it. */
+  shown: (Draft & { from: string; until: string }) | null;
+  /** Why it was last rejected. */
+  note: string | null;
+  waiting_by: string | null; waiting_since: string | null; mine: boolean; edited_by_me: boolean;
+  updated_at: string; updated_by: string;
+};
+type Change = { id: number; at: string; action: string; post: (Partial<Draft> & { label?: string }) | null; actor: string; reason: string | null };
+export type State = { actor: string; can: { change: boolean; approve: boolean }; categories: Category[]; products: Product[]; posts: Post[]; history: Change[] };
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await apiFetch(url, init);
+async function call<T = State>(query = "", init?: RequestInit): Promise<T> {
+  const r = await apiFetch(`/api/offers${query}`, init);
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
   return body as T;
 }
-const post = <T,>(payload: unknown) =>
-  call<T>("/api/offers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+const post = (b: Record<string, unknown>) => call("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
-export const listOffers = () => call<{ actor: string; offers: Offer[] }>("/api/offers");
-export const offerHistory = (id: string) => call<{ history: Change[]; changes: SinceApproval | null }>(`/api/offers?id=${encodeURIComponent(id)}`);
-export const saveOffer = (offer: OfferInput, id?: string, version?: number) =>
-  post<{ offer: Offer }>({ action: "save", id: id ?? null, version: version ?? null, offer });
-export const approveOffer = (id: string, version: number, reason: string) => post<{ offer: Offer }>({ action: "approve", id, version, reason });
-export const publishOffer = (id: string, version: number) => post<{ offer: Offer }>({ action: "publish", id, version });
-export const withdrawOffer = (id: string, version: number, reason: string) => post<{ offer: Offer }>({ action: "withdraw", id, version, reason });
-export const reverifyOffer = (id: string, version: number, verified_at: string, reason: string) =>
-  post<{ offer: Offer }>({ action: "reverify", id, version, verified_at, reason });
-export const uploadImage = (file: File) =>
-  call<{ url: string }>("/api/offer-image", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+export const load = () => call();
+export const loadUse = async () => (await call<{ use: Use }>("?use=1")).use;
+
+export const save = (offer: Draft, country: string, ask: boolean, p?: Post) => post({ op: "save", country, offer, ask, ...(p ? { id: p.id, version: p.version } : {}) });
+export const stop = (p: Post, reason: string) => post({ op: "stop", id: p.id, version: p.version, reason });
+export const remove = (p: Post) => post({ op: "delete", id: p.id, version: p.version });
+export const decide = (op: "approve" | "reject" | "withdraw", p: Post, note?: string) => post({ op, id: p.id, version: p.version, ...(note ? { note } : {}) });
+export const saveCategory = (label: string, code?: string) => post({ op: "category-save", label, ...(code ? { code } : {}) });
+export const orderCategories = (codes: string[]) => post({ op: "category-order", codes });
+export const removeCategory = (code: string) => post({ op: "category-delete", code });
+
+export async function uploadImage(file: File): Promise<string> {
+  const r = await apiFetch("/api/offer-image", { method: "POST", headers: { "Content-Type": file.type }, body: file });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `Upload failed (${r.status})`);
+  return body.url as string;
+}

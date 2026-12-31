@@ -37,6 +37,8 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0032_choose_banks", checksum: "633548b31f5b7032fcbaeed1b2d52662bac575daa125b317b10ce71631d700ac" },
     { version: "0033_faqs", checksum: "8be0c0f6b4f0a088bcdf559c4851267d99beee286a74aba436d4cc6bd5ca8a18" },
     { version: "0034_deposit_terms", checksum: "8220a45effa23330987721c7cbe15d85e2ccdc08912c737e7c440c1bf9b89656" },
+    { version: "0035_pay_share", checksum: "5baf00f431a2391dc9c550f9e087b12ba760b3c46fb891a544030b80f5906600" },
+    { version: "0036_offer_posts", checksum: "fd7b8665f14068fbeca162a069239945b3a34902f9adb18ac0d012bb7eefd0f8" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },

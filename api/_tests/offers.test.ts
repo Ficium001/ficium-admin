@@ -1,128 +1,96 @@
-import { describe, it, expect, vi } from "vitest";
-import { makeHandler } from "../offers.js";
-import { parseOffer } from "../_lib/offers.js";
+import { describe, expect, it, vi } from "vitest";
 import { AuthError } from "../_lib/access.js";
-import { res, fakeAdmin, staffOk } from "./admin-harness.js";
+import { parseOffer } from "../_lib/offers.js";
+import { sign } from "../_lib/portal-api.js";
+import { borrowerApp, makeHandler, type Reader } from "../offers.js";
+import { fakeAdmin, res, staffOk } from "./admin-harness.js";
 
-const ID = "2b9e1c1e-6f1a-4c55-9d8e-0a1b2c3d4e5f";
-const good = {
-  institution_name: "Bank A", category: "borrow", product_type: "leasing",
-  caption: "New vehicles from a great rate", headline: "From 6.25% p.a.", terms: "MUR 200k–2M · up to 7 years",
-  image_url: "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp", image_alt: "A car",
-  expires_at: "2026-12-31T23:59:59.000Z", verified_at: "2026-10-20T12:00:00.000Z",
-  source_url: "https://bank.example/rates", consent_ref: "Email 21 Oct from J. Doe",
+const ID = "0193f7a0-0000-7000-8000-000000000001";
+const IMAGE = "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp";
+const OFFER = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car and what you can put down.", image: null, alt: null, amount: 800_000, term: 60, days: 14, starts_at: null };
+const VIEW = { v: { actor: "kj@ficium.net", posts: [] } };
+const setup = (counts: Reader | null = null, fail?: { match: string; err: unknown }) => {
+  const db = fakeAdmin({ "api.offer_posts_view": VIEW }, fail), kick = vi.fn(async () => undefined);
+  const handler = makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, kick, counts: () => counts });
+  const send = async (method: string, body?: unknown, query = {}) => { const r = res(); await handler({ method, headers: {}, body, query } as never, r); return r; };
+  return { db, kick, send };
 };
-const answers = { "api.offer_save": { o: { id: ID } }, "api.offer_view(": { o: { id: ID, created_by: "kj@ficium.net" } },
-  "api.offer_view_list": { v: { actor: "kj@ficium.net", offers: [] } }, "api.offer_history": { h: [] },
-  "api.offer_changes": { c: { since: "last_approval", rows: [{ field: "Terms", before: "6.5%", after: "6.25%" }] } } };
-const post = (b: Record<string, unknown>) => ({ method: "POST", headers: {}, body: b });
-const handler = (db = fakeAdmin(answers), kick = vi.fn(async () => undefined)) =>
-  ({ h: makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, kick }), db, kick });
 
-describe("parseOffer", () => {
-  it("accepts a complete offer and normalises it", () => {
-    const r = parseOffer({ ...good, institution_name: "  Bank A  ", attacker: "x" });
-    expect(r.ok).toBe(true);
-    if (r.ok) { expect(r.data.institution_name).toBe("Bank A"); expect(r.data).not.toHaveProperty("attacker"); }
-  });
-  it("accepts an image from the R2 media host", () => {
-    expect(parseOffer({ ...good, image_url: "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp" }).ok).toBe(true);
+describe("an offer", () => {
+  it("is trimmed, and keeps only what we know", () => {
+    expect(parseOffer({ ...OFFER, title: "  A car, new or used ", bank: "A bank", alt: "left over from a picture" })).toEqual(OFFER);
+    expect(parseOffer({ ...OFFER, image: IMAGE, alt: "A red car", starts_at: "2027-01-05T00:00:00+04:00" })).toMatchObject({ image: IMAGE, alt: "A red car", starts_at: "2027-01-04T20:00:00.000Z" });
   });
   it.each([
-    [{ image_url: "https://evil.example.com/x.png" }, "external image"],
-    [{ image_url: "https://media.ficium.net.evil.com/offers/x.png" }, "external image"],
-    [{ image_url: "https://media-uat.ficium.net/other/x.png" }, "external image"],
-    [{ product_type: "savings_plan" }, "belongs under save"],
-    [{ product_type: "drop_table" }, "Unknown product"],
-    [{ caption: "short" }, "Caption"],
-    [{ is_launch: true }, "launch window"],
-    [{ is_launch: true, launch_window_ends: "2027-02-01T00:00:00Z" }, "after the offer expires"],
-    [{ source_url: "http://bank.example" }, "https://"],
-    [{ expires_at: "" }, "Expiry"],
-  ])("rejects %j", (patch, msg) => {
-    const r = parseOffer({ ...good, ...patch });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain(msg);
-  });
+    [{ category: "" }, "Choose a category"], [{ product: "Leasing!" }, "Choose a product"], [{ title: "x" }, "title"], [{ text: "short" }, "text"],
+    [{ title: "From 6.25% a year" }, "Leave out rates"], [{ text: "Only 7 % until Friday comes." }, "Leave out rates"],
+    [{ image: "https://evil.example.com/offers/x.png", alt: "A red car" }, "other sites"], [{ image: "https://media.ficium.net.evil.com/offers/x.png", alt: "A red car" }, "other sites"],
+    [{ image: IMAGE }, "Describe the picture"], [{ term: null }, "an amount and a number of months"], [{ amount: "800000" }, "an amount and a number of months"],
+    [{ days: 0 }, "1 to 90"], [{ days: 91 }, "1 to 90"], [{ days: 1.5 }, "1 to 90"], [{ starts_at: "soon" }, "start date"],
+  ])("refuses %j", (patch, why) => { expect(parseOffer({ ...OFFER, ...patch })).toContain(why); });
 });
 
-describe("POST /api/offers on the admin DB", () => {
-  it("creates through api.offer_save (no actor argument: the DB session is the actor) and returns the display view", async () => {
-    const { h, db, kick } = handler(); const r = res();
-    await h(post({ action: "save", offer: good, actor: "attacker@x.com" }), r);
-    expect(r.code).toBe(200); expect(r.body.offer.created_by).toBe("kj@ficium.net");
-    expect(db.calls[0]!.sql).toContain("api.offer_save");
-    expect(db.calls[0]!.params).toEqual([null, expect.any(String), null]);
-    expect(JSON.stringify(db.calls)).not.toContain("attacker");
+describe("offers API", () => {
+  it("tells the borrower app at once when what clients see changes, and only then", async () => {
+    const { db, kick, send } = setup();
+    for (const b of [{ op: "save", country: "MU", offer: OFFER }, { op: "save", id: ID, version: 2, country: "MU", offer: OFFER, ask: true, actor: "attacker@x.com" },
+      { op: "reject", id: ID, version: 3, note: "too vague for clients" }, { op: "withdraw", id: ID, version: 3 }, { op: "delete", id: ID, version: 3 }]) {
+      expect((await send("POST", b)).code, b.op).toBe(200);
+    }
     expect(kick).not.toHaveBeenCalled();
-  });
-  it("edits with the version the admin opened", async () => {
-    const { h, db } = handler(); const r = res();
-    await h(post({ action: "save", id: ID, version: 4, offer: good }), r);
-    expect(db.calls[0]!.params![2]).toBe(4);
-  });
-  it.each([
-    [{ action: "save", id: ID, offer: good }, "version"],
-    [{ action: "approve", id: ID, version: 2, reason: "short" }, "reason"],
-    [{ action: "withdraw", id: ID, version: 2, reason: "" }, "reason"],
-    [{ action: "publish", id: ID }, "version"],
-    [{ action: "publish", id: "not-a-uuid", version: 1 }, "Unknown offer"],
-    [{ action: "reverify", id: ID, version: 2, reason: "long enough reason" }, "Verification date"],
-    [{ action: "delete", id: ID, version: 1 }, "Unknown action"],
-  ])("rejects %j before opening a session", async (b, msg) => {
-    const { h, db } = handler(); const r = res();
-    await h(post(b), r);
-    expect(r.code).toBe(400); expect(String(r.body.error)).toContain(msg); expect(db.withAdmin).not.toHaveBeenCalled();
-  });
-  it.each([
-    ["publish", { }, "api.offer_publish", [ID, 3], true],
-    ["withdraw", { reason: "Bank withdrew the rate" }, "api.offer_withdraw", [ID, 3, "Bank withdrew the rate"], true],
-    ["reverify", { reason: "Checked on bank site", verified_at: "2026-10-24T12:00:00Z" }, "api.offer_reverify",
-      [ID, "2026-10-24T12:00:00.000Z", 3, "Checked on bank site"], true],
-    ["approve", { reason: "Rates match the bank site" }, "api.offer_approve", [ID, 3, "Rates match the bank site"], false],
-  ])("%s calls only its api function and pushes when borrowers are affected", async (action, extra, fn, params, pushes) => {
-    const { h, db, kick } = handler(); const r = res();
-    await h(post({ action, id: ID, version: 3, ...extra }), r);
-    expect(r.code).toBe(200);
-    expect(db.calls[0]).toEqual({ sql: expect.stringContaining(fn), params });
-    expect(kick).toHaveBeenCalledTimes(pushes ? 1 : 0);
-  });
-  it("touches nothing when the caller isn't signed in", async () => {
-    const db = fakeAdmin(); const r = res();
-    const deny = vi.fn(async () => { throw new AuthError(401, "no"); });
-    await makeHandler({ requireStaff: deny, withAdmin: db.withAdmin, kick: vi.fn() })(post({ action: "publish", id: ID, version: 1 }), r);
-    expect(r.code).toBe(401); expect(db.withAdmin).not.toHaveBeenCalled();
-  });
-  it("maps maker-checker refusals to 403 with the DB's explanation, and does not push", async () => {
-    const err = Object.assign(new Error("maker-checker: the last editor cannot approve"), { code: "42501" });
-    const db = fakeAdmin({}, { match: "offer_approve", err }); const kick = vi.fn(); const r = res();
-    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, kick })(post({ action: "approve", id: ID, version: 2, reason: "Rates match the site" }), r);
-    expect(r.code).toBe(403); expect(r.body.error).toContain("maker-checker"); expect(kick).not.toHaveBeenCalled();
-  });
-  it("maps stale versions to 409 and hides unexpected errors", async () => {
-    const stale = fakeAdmin({}, { match: "offer_publish", err: Object.assign(new Error("changed"), { code: "40001" }) });
-    const r1 = res(); await makeHandler({ requireStaff: staffOk(), withAdmin: stale.withAdmin, kick: vi.fn() })(post({ action: "publish", id: ID, version: 1 }), r1);
-    expect(r1.code).toBe(409);
-    const boom = fakeAdmin({}, { match: "offer_publish", err: new Error("password=hunter2") });
-    const r2 = res(); await makeHandler({ requireStaff: staffOk(), withAdmin: boom.withAdmin, kick: vi.fn() })(post({ action: "publish", id: ID, version: 1 }), r2);
-    expect(r2.code).toBe(500); expect(JSON.stringify(r2.body)).not.toContain("hunter2");
-  });
-});
+    const doc = JSON.stringify({ ...OFFER, country: "MU" });
+    expect(db.calls.filter((c) => !c.sql.includes("posts_view")).map((c) => c.params)).toEqual([
+      [null, null, doc, false], [ID, 2, doc, true], [ID, 3, "reject", "too vague for clients"], [ID, 3, "withdraw", null], [ID, 3]]);
 
-describe("GET /api/offers on the admin DB", () => {
-  it("lists through api.offer_view_list and never caches", async () => {
-    const { h, db } = handler(); const r = res();
-    await h({ method: "GET", headers: {} }, r);
-    expect(r.code).toBe(200); expect(r.body.actor).toBe("kj@ficium.net");
-    expect(db.calls.map((c) => c.sql).join(" ")).not.toMatch(/\b(public|admin|offers)\./);
-    expect(r.headers["Cache-Control"]).toBe("no-store");
+    const now = [{ op: "approve", id: ID, version: 3 }, { op: "stop", id: ID, version: 4, reason: "the picture shows a brand" },
+      { op: "category-save", label: " Boats " }, { op: "category-save", code: "home", label: "Your home" }, { op: "category-order", codes: ["home", "savings"] }, { op: "category-delete", code: "home" }];
+    for (const b of now) expect((await send("POST", b)).code, b.op).toBe(200);
+    expect(kick).toHaveBeenCalledTimes(now.length);
+    expect(db.calls.filter((c) => c.sql.includes("category")).map((c) => c.params)).toEqual([[null, "Boats"], ["home", "Your home"], [["home", "savings"]], ["home"]]);
   });
-  it("validates the history id and reads history from the audit view", async () => {
-    const { h, db } = handler(); const r1 = res(), r2 = res();
-    await h({ method: "GET", headers: {}, query: { id: "x;drop" } }, r1);
-    expect(r1.code).toBe(400);
-    await h({ method: "GET", headers: {}, query: { id: ID } }, r2);
-    expect(r2.code).toBe(200); expect(db.calls[0]!.sql).toContain("api.offer_history");
-    expect(r2.body.changes.rows).toEqual([{ field: "Terms", before: "6.5%", after: "6.25%" }]);
+
+  it("refuses what is incomplete before touching the database", async () => {
+    const { db, send } = setup();
+    for (const b of [{}, { op: "publish", id: ID, version: 1 }, { op: "save", offer: OFFER }, { op: "save", country: "MU", offer: { ...OFFER, title: "" } }, { op: "save", country: "MU", offer: OFFER, id: "x" },
+      { op: "approve", id: ID }, { op: "reject", id: ID, version: 1, note: "no" }, { op: "stop", id: ID, version: 1 }, { op: "category-save", label: "x" }, { op: "category-save", label: "Home", code: "x;y" },
+      { op: "category-order", codes: [] }, { op: "category-delete" }, "{"]) {
+      expect((await send("POST", b)).code, JSON.stringify(b)).toBe(400);
+    }
+    expect((await send("PUT")).code).toBe(405);
+    expect(db.calls).toEqual([]);
+  });
+
+  it("touches nothing when the caller isn't signed in, and passes on the database's reason", async () => {
+    const db = fakeAdmin(), r = res();
+    await makeHandler({ requireStaff: async () => { throw new AuthError(401, "no"); }, withAdmin: db.withAdmin, kick: vi.fn(), counts: () => null })({ method: "POST", headers: {}, body: { op: "delete", id: ID, version: 1 } } as never, r);
+    expect(r.code).toBe(401);
+    expect(db.withAdmin).not.toHaveBeenCalled();
+
+    const refused = async (err: unknown) => { const t = setup(null, { match: "offer_post_decide", err }); const x = await t.send("POST", { op: "approve", id: ID, version: 2 }); expect(t.kick).not.toHaveBeenCalled(); return x; };
+    expect(await refused(Object.assign(new Error("four-eyes: you wrote it"), { code: "42501" }))).toMatchObject({ code: 403, body: { error: "four-eyes: you wrote it" } });
+    expect((await refused(Object.assign(new Error("changed"), { code: "40001" }))).code).toBe(409);
+    const hidden = await refused(new Error("password=hunter2"));
+    expect(hidden.code).toBe(500);
+    expect(JSON.stringify(hidden.body)).not.toContain("hunter2");
+  });
+
+  it("asks the borrower app for the counts only after the permission check", async () => {
+    const all = { opened: 9, asked: 2, answered: 1, accepted: 1, done: 0 }, counts = vi.fn(async () => ({ [ID]: all }));
+    expect((await setup(counts).send("GET", undefined, { use: "1" })).body).toEqual({ use: { [ID]: all } });
+    const refused = await setup(counts, { match: "posts_view", err: Object.assign(new Error("permission denied: offer.read"), { code: "42501" }) }).send("GET", undefined, { use: "1" });
+    expect(refused.code).toBe(403);
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect((await setup().send("GET", undefined, { use: "1" })).code).toBe(503);
+    expect((await setup(async () => { throw new Error("down"); }).send("GET", undefined, { use: "1" })).code).toBe(502);
+  });
+
+  it("signs the read, and keeps only counts from the answer", async () => {
+    const env = { APP_ADMIN_SYNC_URL: "https://app.example/api/internal?op=admin-sync", APP_ADMIN_SYNC_SIGNING_KEY: "k" };
+    const f = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ offers: { [ID]: { opened: 9, asked: "<b>", done: 1, bank: "A bank" }, evil: { opened: 1 } } })));
+    expect(await borrowerApp(env, f as never)!()).toEqual({ [ID]: { opened: 9, asked: 0, answered: 0, accepted: 0, done: 1 } });
+    const [url, init] = f.mock.calls[0]!;
+    expect(String(url)).toContain("op=admin-app");
+    expect((init!.headers as Record<string, string>)["Ficium-Signature"]?.split(",")[0]).toBe(sign('{"action":"offers"}', "k").split(",")[0]);
+    expect(borrowerApp({})).toBeNull();
   });
 });
