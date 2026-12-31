@@ -419,7 +419,7 @@ draft ──ask──► waiting ──a second admin approves──► on show,
   is refused. It is worked out on the client's phone and kept nowhere, and the tab never writes out what the client earns. Home loans start at 50%, the Bank of Mauritius's limit; other
   loans to a person at 40%, Ficium's own choice; business loans have none. Raising it takes a second admin.
 - **Reporting** has its own tab: views, phones reached, opened, saved, shared, video played and watched to the end, requests, and what
-  came of them up to deals done. For 7, 30 or 90 days or 12 months, by day or week, by offer, category and format, and as a CSV file.
+  came of them up to deals done. For 7, 30 or 90 days or 12 months, by day or week, by offer, category and format, and as a CSV file. Each offer opens its own page.
   The app counts, in totals: no client, request or bank is named, and banks are not told where a request came from. A view is half of
   the offer on the screen for a second, once in 30 minutes. *Phones reached* is the first view on a phone or browser, kept on it.
 - Up to 100 offers go out, those that ended in the last 30 days included: the app takes a document of up to 256 KB.

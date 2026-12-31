@@ -2,7 +2,7 @@
  * Offers > Reporting: how often each offer is seen, opened, saved and shared, how its video does, and what came of it, up to a
  * finished deal. The borrower app counts; there are only totals here, and no client is named.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Counts, Day, Use } from "../../api/offers";
 import { csv, download } from "../shared/csv";
 import { useLoad } from "../shared/useLoad";
@@ -38,17 +38,19 @@ export function reportCsv(rows: Row[], label: string): string {
     [r.title, r.product, r.category, r.format, r.viewed, r.people, r.opened, r.saved, r.shared, r.played, r.finished, r.asked, r.answered, r.accepted, r.done])]);
 }
 
-export default function OffersReport({ state }: { state: State }) {
+/** `post`: the page of one offer. */
+export default function OffersReport({ state, post }: { state: State; post?: string }) {
   const [days, setDays] = useState(30);
-  return <Period key={days} state={state} days={days} onDays={setDays} />;
+  useEffect(() => { if (post) window.scrollTo(0, 0); }, [post]);   // opened from a row far down the list
+  return <Period key={`${days} ${post}`} state={state} post={post} days={days} onDays={setDays} />;
 }
 
-function Period({ state, days, onDays }: { state: State; days: number; onDays: (d: number) => void }) {
-  const { data: use, error, reload } = useLoad(() => loadUse(days));
-  return <ReportView state={state} use={use} days={days} onDays={onDays} error={error} retry={reload} />;
+function Period({ state, post, days, onDays }: { state: State; post?: string; days: number; onDays: (d: number) => void }) {
+  const { data: use, error, reload } = useLoad(() => loadUse(days, post));
+  return <ReportView state={state} one={!!post} use={use} days={days} onDays={onDays} error={error} retry={reload} />;
 }
 
-export function ReportView({ state, use, days, onDays, error, retry }: { state: State; use: Use | null; days: number; onDays: (d: number) => void; error?: string; retry?: () => void }) {
+export function ReportView({ state, use, days, onDays, error, retry, one = false }: { state: State; one?: boolean; use: Use | null; days: number; onDays: (d: number) => void; error?: string; retry?: () => void }) {
   const label = PERIODS.find(([d]) => d === days)![1], rows = use ? rowsOf(state, use) : [], all = add(rows);
   return (
     <div className="stack">
@@ -56,11 +58,11 @@ export function ReportView({ state, use, days, onDays, error, retry }: { state: 
         <div className="segmented" role="group" aria-label="Period">
           {PERIODS.map(([d, words]) => <button key={d} type="button" className="ghost" aria-pressed={d === days} onClick={() => onDays(d)}>{words}</button>)}
         </div>
-        {rows.length > 0 && <button type="button" className="ghost" onClick={() => download(`ficium-offers-${days}-days.csv`, reportCsv(rows, label))}>Download CSV</button>}
+        {!one && rows.length > 0 && <button type="button" className="ghost" onClick={() => download(`ficium-offers-${days}-days.csv`, reportCsv(rows, label))}>Download CSV</button>}
       </div>
       {error ? <div className="status danger" role="alert"><p><strong>The counts can't be shown right now.</strong> {error}</p><div className="actions left"><button type="button" className="ghost" onClick={retry}>Try again</button></div></div>
         : !use ? <div className="skeleton" role="status"><span className="sr-only">Loading…</span><i /><i /><i /></div>
-        : rows.length === 0 ? <p className="empty-box">No client has seen an offer in the last {label}.</p> : <>
+        : rows.length === 0 ? <p className="empty-box">No client has seen {one ? "this offer" : "an offer"} in the last {label}.</p> : <>
           <dl className="stat-row narrow">
             <Figure term="Views" value={int(all.viewed)} sub={`on ${int(all.people)} new ${all.people === 1 ? "phone or browser" : "phones and browsers"}`} />
             <Figure term="Opened" value={int(all.opened)} sub={of(all.opened, all.viewed, "views")} />
@@ -69,6 +71,7 @@ export function ReportView({ state, use, days, onDays, error, retry }: { state: 
             <Figure term="Requests" value={int(all.asked)} sub={of(all.asked, all.opened, "opened")} />
             <Figure term="Deals done" value={int(all.done)} sub={of(all.done, all.asked, "requests")} />
           </dl>
+          {rows.some((r) => r.format === "Video") && <p>Video: {int(all.played)} watched three seconds, {int(all.finished)} to the end.</p>}
           <Daily days={use.days} />
           <Fold title={`From view to deal, last ${label}`}>
             <ol className="funnel" aria-label="From view to deal">
@@ -79,6 +82,7 @@ export function ReportView({ state, use, days, onDays, error, retry }: { state: 
                   <span className="funnel-n">{int(n)}</span><span className="muted funnel-note">{i > 0 && before > 0 && `${share(n, before)} of the step before`}</span></li>)}
             </ol>
           </Fold>
+          {!one && <>
           <h2>Each offer</h2>
           <List id="offers-report" label="Each offer" items={rows} rowKey={(r) => r.id} empty="None." initialSort={{ key: "viewed", dir: "desc" }} search={(r) => `${r.title} ${r.product}`} searchHint="Search offers"
             filters={[pick("category", "Category", rows, (r) => r.category), pick("format", "Format", rows, (r) => r.format)]}
@@ -90,10 +94,10 @@ export function ReportView({ state, use, days, onDays, error, retry }: { state: 
               { key: "played", label: "Video played", num: true, sort: (r) => r.played, cell: (r) => (r.format === "Video" ? int(r.played) : "—") },
               num("asked", "Requests"), num("done", "Deals done"),
             ]}
-            expand={(r) => <p>{int(r.viewed)} views, {int(r.people)} of them the first on a phone or browser. {r.format === "Video" && `Video: ${int(r.played)} watched three seconds and ${int(r.finished)} to the end. `}
-              Requests: {int(r.asked)}, with an offer from a bank: {int(r.answered)}, accepted: {int(r.accepted)}, deals done: {int(r.done)}.</p>} />
+            href={(r) => (r.id === "gone" ? "#offers/report" : `#offers/report/${r.id}`)} />
           <Groups title="By category" rows={rows} by={(r) => r.category} />
           <Groups title="By format" rows={rows} by={(r) => r.format} />
+          </>}
         </>}
       <p className="hint">A view is half of the offer on the screen for a second, counted once in 30 minutes. A video is played after three seconds. A request counts in the period it was posted, with whatever came of it since. Days are in UTC.</p>
     </div>

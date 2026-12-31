@@ -32,8 +32,8 @@ async function call<T = State>(query = "", init?: RequestInit): Promise<T> {
 const post = (b: Record<string, unknown>) => call("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 export const load = () => call();
-/** The last so many days; 0: since each was first shown. */
-export const loadUse = async (days = 0) => (await call<{ use: Use }>(`?use=1&days=${days}`)).use;
+/** The last so many days; 0: since each was first shown. With a post, that one alone. */
+export const loadUse = async (days = 0, post?: string) => (await call<{ use: Use }>(`?use=1&days=${days}${post ? `&post=${post}` : ""}`)).use;
 
 export const save = (offer: Draft, country: string, ask: boolean, p?: Post) => post({ op: "save", country, offer, ask, ...(p ? { id: p.id, version: p.version } : {}) });
 export const stop = (p: Post, reason: string) => post({ op: "stop", id: p.id, version: p.version, reason });

@@ -2,7 +2,7 @@
  * Offers: what Ficium posts on the Offers tab of the borrower app (app site only). Never a bank's advert.
  *
  *   GET  /api/offers          -> { actor, can, categories, products, posts, history }
- *   GET  /api/offers?use=1&days=0|7|30|90|365   -> { use: { posts: { "<id>": { viewed, opened, ... } }, days: [{ day, viewed, ... }] } }
+ *   GET  /api/offers?use=1&days=0|7|30|90|365[&post=<id>]   -> { use: { posts: { "<id>": { viewed, opened, ... } }, days: [{ day, viewed, ... }] } }
  *     from the borrower app; 0: since each was first shown, without the days
  *   POST /api/offers (every answer is the fresh view, as GET)
  *     { op: "save", id?, version?, country, offer, ask }    changes the draft; with ask, a second admin approves what clients see
@@ -31,7 +31,7 @@ const EACH_DAY = ["viewed", "opened", "saved", "shared", "asked"] as const;
 export type Counts = Record<(typeof COUNTS)[number], number>;
 export type Day = { day: string } & Record<(typeof EACH_DAY)[number], number>;
 export type Use = { posts: Record<string, Counts>; days: Day[] };
-export type Reader = (days: number) => Promise<Use>;
+export type Reader = (days: number, post?: string) => Promise<Use>;
 const PERIODS = [0, 7, 30, 90, 365];
 
 const keep = <K extends string>(keys: readonly K[], from: Record<string, unknown> | null) => Object.fromEntries(keys.map((k) => [k, Number(from?.[k]) >= 0 ? Number(from![k]) : 0])) as Record<K, number>;
@@ -40,8 +40,8 @@ const keep = <K extends string>(keys: readonly K[], from: Record<string, unknown
 export function borrowerApp(env: Env = process.env, f: typeof fetch = fetch): Reader | null {
   const key = env.APP_ADMIN_SYNC_SIGNING_KEY?.trim();
   if (!env.APP_ADMIN_SYNC_URL?.trim() || !key) return null;
-  return async (days) => {
-    const raw = JSON.stringify({ action: "offers", days });
+  return async (days, post) => {
+    const raw = JSON.stringify({ action: "offers", days, post });
     const r = await f(appEndpoint("admin-app", env), { method: "POST", body: raw, signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json", "Ficium-Signature": sign(raw, key) } });
     if (!r.ok) throw new Error(`the borrower app answered ${r.status}`);
@@ -113,10 +113,12 @@ export function makeHandler(deps: Deps) {
         if (!req.query?.use) return res.status(200).json(v);
         const days = Number(req.query.days ?? 0);
         if (!PERIODS.includes(days)) return res.status(400).json({ error: "Unknown period" });
+        const post = req.query.post;
+        if (post !== undefined && !isUuid(post)) return res.status(400).json({ error: "Unknown offer" });
         const read = deps.counts();
         if (!read) return res.status(503).json({ error: "The connection to the borrower app is not configured on this deployment" });
         try {
-          return res.status(200).json({ use: await read(days) });
+          return res.status(200).json({ use: await read(days, post) });
         } catch (e) {
           console.error("offer counts error", (e as Error)?.message);
           return res.status(502).json({ error: "The borrower app could not be reached" });

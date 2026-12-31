@@ -77,10 +77,11 @@ describe("offers API", () => {
   });
 
   it("asks the borrower app for the counts only after the permission check", async () => {
-    const all: Use = { posts: {}, days: [] }, counts = vi.fn(async (_days: number) => all);
+    const all: Use = { posts: {}, days: [] }, counts = vi.fn(async (_days: number, _post?: string) => all);
     expect((await setup(counts).send("GET", undefined, { use: "1" })).body).toEqual({ use: all });
-    await setup(counts).send("GET", undefined, { use: "1", days: "30" });
-    expect(counts.mock.calls).toEqual([[0], [30]]);
+    await setup(counts).send("GET", undefined, { use: "1", days: "30", post: ID });
+    expect(counts.mock.calls).toEqual([[0, undefined], [30, ID]]);
+    expect((await setup(counts).send("GET", undefined, { use: "1", post: "x" })).code).toBe(400);
     expect((await setup(counts).send("GET", undefined, { use: "1", days: "31" })).code).toBe(400);
     const refused = await setup(counts, { match: "posts_view", err: Object.assign(new Error("permission denied: offer.read"), { code: "42501" }) }).send("GET", undefined, { use: "1" });
     expect(refused.code).toBe(403);

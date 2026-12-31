@@ -32,6 +32,8 @@ export default function OffersPage() {
   if (!state) return <Pending id="offers" error={error} retry={reload} />;
   const editing = parts[1] === "edit" ? state.posts.find((p) => p.id === parts[2]) : undefined;
   if (editing || parts[1] === "new") return <Editor key={editing ? `${editing.id}:${editing.version}` : "new"} post={editing} state={state} onSaved={(s) => { setData(s); go("offers"); }} />;
+  const one = parts[1] === "report" ? state.posts.find((p) => p.id === parts[2]) : undefined;
+  if (one) return <Page id="offers" back={{ href: "#offers/report", label: "Reporting" }} title={(one.shown ?? one).title} about="How clients respond to this offer. Totals only: nobody is named."><OffersReport state={state} post={one.id} /></Page>;
   return <OffersView state={state} use={use} noUse={!!noUse} tab={tab} onChange={setData} />;
 }
 
@@ -100,6 +102,7 @@ function Detail({ p, state, busy, run }: { p: Post; state: State; busy: boolean;
         </div>
         : <div className="actions left">
           {state.can.change && <a className="primary" href={`#offers/edit/${p.id}`}>{on || !p.shown ? "Edit" : "Edit or show again"}</a>}
+          {p.shown && <a className="ghost" href={`#offers/report/${p.id}`}>Its numbers</a>}
           {mayStop && <button type="button" className="ghost destructive-ghost" onClick={() => setStopping(true)}>Take off</button>}
           {state.can.change && !on && <button type="button" className="ghost destructive-ghost" disabled={busy} onClick={() => (deleting ? run(() => remove(p)) : setDeleting(true))}>{deleting ? "Delete for good?" : "Delete"}</button>}
         </div>}

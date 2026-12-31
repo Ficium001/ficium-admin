@@ -71,6 +71,12 @@ describe("offers reporting", () => {
     for (const x of ["305", "on 240 new phones and browsers", "20% of views", "Week from 1 Jan: 6", "By format", "of the step before"]) expect(html).toContain(x);
     expect(html.match(/weekly-col/g)).toHaveLength(13);
   });
+  it("opens each offer on its own page, with its chart and steps and none of the others", () => {
+    expect(report(use)).toContain("#offers/report/b");
+    const one = renderToStaticMarkup(<ReportView state={s} use={{ ...use, posts: { b: use.posts.b! } }} days={90} onDays={() => {}} one />);
+    for (const x of ["weekly-col", "From view to deal", "60 watched three seconds, 25 to the end"]) expect(one).toContain(x);
+    expect(one).not.toMatch(/Each offer|By category|Download CSV/);
+  });
   it("never shows a failed or empty load as numbers", () => {
     expect(report(null, "The borrower app could not be reached")).toContain("can&#x27;t be shown right now");
     expect(report({ posts: {}, days: [] })).toContain("No client has seen an offer in the last 90 days.");
