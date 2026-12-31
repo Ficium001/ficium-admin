@@ -125,6 +125,8 @@ const productSchema = z.object({
   typicalMaxFinancedPct: z.number().int().min(1).max(100).default(80),
   /** Yearly rate used only to show what a loan might cost each month; the app uses 9 when there is none. */
   exampleRatePct: z.number().min(0.1).max(60).optional(),
+  /** The most of a client's pay their loans may take, for "Fits my pay" on the Offers tab. Not checked when there is none. */
+  maxPaySharePct: z.number().int().min(10).max(100).optional(),
   /** Words that open this product from a link, e.g. /requests/new?type=vehicle. */
   aliases:       z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(10).default([]),
   info:          infoSchema.optional(),
@@ -179,6 +181,7 @@ export function needsApproval(old: CatalogProduct | null, next: CatalogProduct):
   if (!old || !old.active) return true;
   return next.minAmount < old.minAmount || next.maxAmount > old.maxAmount
       || next.minTerm < old.minTerm || next.maxTerm > old.maxTerm
+      || (next.maxPaySharePct ?? 0) > (old.maxPaySharePct ?? 0)
       || (next.currencies ?? ["MUR"]).some((c) => !(old.currencies ?? ["MUR"]).includes(c))
       || (CURRENCY_RULES.indexOf(ruleOf(next)) > CURRENCY_RULES.indexOf(ruleOf(old)) && (next.currencies ?? ["MUR"]).some((c) => c !== "MUR"));
 }

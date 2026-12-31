@@ -42,9 +42,9 @@ cross-border transfer basis.** The Neon free tier gives 6 hours of history.
   `SELECT * FROM audit.verify_chain();` recomputes the chain and reports the
   first tampered position. Tested: a superuser edit with triggers disabled
   is detected.
-- **Maker-checker** on offers: the last editor cannot approve. With a single
-  admin, offers cannot be approved until a second admin (compliance role)
-  exists. That is intended. `platform.maker_checker_on` and
+- **Maker-checker** on offers (0036): neither whoever asked nor the last editor
+  can approve. With a single admin, no offer can be shown until a second one
+  (compliance role) exists. That is intended. `platform.maker_checker_on` and
   `platform.kyc_required` are **locked** (0006): `api.config_set` refuses
   them and a CHECK pins both to true, so only a reviewed migration can change
   them.

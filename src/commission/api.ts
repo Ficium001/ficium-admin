@@ -1,3 +1,4 @@
+import { csv } from "../shared/csv";
 import type { ChangeRow } from "../shared/ChangeTable";
 import { apiFetch } from "../auth/client";
 import { pct, mur, type Basis, type FeeForm, type ModelLike } from "../../api/_lib/fee-model";
@@ -66,14 +67,8 @@ export async function statement(institutionId: string, month: string): Promise<S
   return body as Statement;
 }
 
-/** CSV with a header, one row per booked deal and a total row. Values are quoted; formulas are neutralised. */
+/** CSV with a header, one row per booked deal and a total row. */
 export function statementCsv(s: Statement): string {
-  const cell = (v: unknown) => {
-    let t = v == null ? "" : String(v);
-    // never let a spreadsheet run a cell as a formula; a plain number (a credit is negative) stays a number
-    if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t)) t = `'${t}`;
-    return `"${t.replace(/"/g, '""')}"`;
-  };
   const head = ["Date", "Deal reference", "Product", "Type", "Deal amount", "Fee base", "Rate", "Commission", "Currency", "Status", "Invoice ref"];
   const rows = s.lines.map((l) => [l.booked_on, l.pipeline_id, l.product_name ?? l.product_code ?? "", `Booked (${l.basis ?? "booked_amount"})`,
     l.deal_amount, l.fee_base ?? "", l.commission_rate ?? "", l.commission_amt, l.currency, l.status, l.invoice_ref ?? ""]);
@@ -86,7 +81,7 @@ export function statementCsv(s: Statement): string {
        ["Net", "", "", "", "", "", "", s.totals.net ?? s.totals.commission, cur, "", ""]]
     : [];
   const title = [`Ficium commission statement: ${s.institution.name}${s.institution.reg_number ? ` (${s.institution.reg_number})` : ""}, ${s.month}`];
-  return [title, [], head, ...rows, ...credits, total, ...extra].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+  return csv([title, [], head, ...rows, ...credits, total, ...extra]);
 }
 export const ask = (b: Record<string, unknown>) => post("request", b);
 export const approve = (r: ChangeRequest, note: string) => post("approve", { id: r.id, version: r.version, note });

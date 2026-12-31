@@ -1,10 +1,10 @@
 /**
- * Public media storage for offer images: Cloudflare R2 (S3 API), served at
+ * Public media storage for the pictures and videos of offers: Cloudflare R2 (S3 API), served at
  * MEDIA_PUBLIC_URL (https://media<suffix>.ficium.net, ficium-infra Terraform).
  *
  * The R2 key is an API token scoped to the one bucket (Object Read & Write).
  * Writes are create-only (If-None-Match: *): an existing object can never be
- * overwritten, so a published image can't be swapped behind an approved offer.
+ * overwritten, so a published one can't be swapped behind an approved offer.
  */
 import { AwsClient } from "aws4fetch";
 
@@ -30,7 +30,7 @@ export function r2Put(env: Env, fetchImpl: typeof fetch = fetch): Put | null {
   const client = new AwsClient({ accessKeyId: id, secretAccessKey: secret, service: "s3", region: "auto" });
   const endpoint = `https://${account}.r2.cloudflarestorage.com/${bucket}`;
   return async (path, body, contentType) => {
-    if (!/^offers\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path)) throw new Error("Refusing an unexpected object key");
+    if (!/^offers\/[0-9a-f-]{36}\.(jpg|png|webp|mp4)$/.test(path)) throw new Error("Refusing an unexpected object key");
     const r = await client.sign(`${endpoint}/${path}`, {
       method: "PUT",
       body,
@@ -40,7 +40,7 @@ export function r2Put(env: Env, fetchImpl: typeof fetch = fetch): Put | null {
         "If-None-Match": "*",
       },
     });
-    const res = await fetchImpl(r, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetchImpl(r, { signal: AbortSignal.timeout(25_000) });
     if (!res.ok) throw new Error(`R2 put failed: ${res.status}`);
     return { url: `${base}/${path}` };
   };

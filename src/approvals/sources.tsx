@@ -25,6 +25,9 @@ import { show } from "../settings/show";
 import * as catalog from "../catalog/api";
 import { describe as describeProduct } from "../catalog/describe";
 import * as faqs from "../faqs/api";
+import * as offers from "../offers/api";
+import OfferMedia from "../offers/Media";
+import { changeRows, day as longDay } from "../offers/describe";
 import * as releases from "../releases/api";
 import { NAME as PLATFORM, impact, raises, termsRows } from "../releases/terms";
 
@@ -128,6 +131,14 @@ const APP: Source[] = [
       reason: `Show this to clients in ${f.country}`, created_at: f.waiting_since!,
       body: <ChangeTable r={{ change: { rows: (["topic", "question", "answer"] as const).map((k) => ({ field: faqs.NAMES[k], before: f.shown?.[k] ?? null, after: f[k] })) } }} hint={null} />,
       consequence: "Clients see it within a minute.", approveLabel: "Approve: show it", ...decider(faqs.decide, f),
+    })); } },
+  { area: "Offers", load: async () => { const v = await offers.load(); return v.posts.filter((p) => p.waiting_by).map((p): Approval => ({
+      id: p.id, area: "Offers", page: "offers/list", title: `${p.shown ? "Change" : "Show clients"}: ${p.title}`,
+      maker: p.waiting_by!, mine: p.mine, can: v.can.approve && !p.edited_by_me, blocked: p.edited_by_me ? "You wrote this, so someone else must approve it." : undefined,
+      reason: `Show this to clients in ${p.country}`, created_at: p.waiting_since!,
+      body: <><OfferMedia of={p} /><ChangeTable r={{ change: { rows: changeRows(p, v) } }} hint={null} /></>,
+      consequence: `Clients see it ${p.starts_at && Date.parse(p.starts_at) > Date.now() ? `from ${longDay(p.starts_at)}` : "within a minute or two"}. Check that it names no bank, gives no rate and promises nothing, also in the picture or video.`,
+      approveLabel: "Approve: show it", ...decider(offers.decide, p),
     })); } },
   { area: "App releases", load: async () => { const v = await releases.load(); return pendingOnly(v.requests).map((r): Approval => ({
       ...asked(r, v.can_approve), area: "App releases", page: "releases/versions", title: `Version policy: ${PLATFORM[r.platform]}`, grave: raises(r),
