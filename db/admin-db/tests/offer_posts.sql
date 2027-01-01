@@ -73,6 +73,8 @@ SELECT pg_temp.refused('{"image": "https://media-uat.ficium.net/offers/x.webp"}'
 SELECT pg_temp.refused('{"image": "https://evil.example/offers/x.webp", "alt": "A red car"}', 'image');
 SELECT pg_temp.refused('{"video": "https://media-uat.ficium.net/offers/12-ab.mp4"}', 'post_video_has_image');
 SELECT pg_temp.refused('{"image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A red car", "video": "https://evil.example/offers/12-ab.mp4"}', 'video');
+SELECT pg_temp.refused('{"more": [{"image": "https://media-uat.ficium.net/offers/a.webp"}]}', 'post_photos');
+SELECT pg_temp.refused('{"image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A red car", "more": [{"image": "https://evil.example/offers/a.webp"}]}', 'post_photos');
 SELECT pg_temp.no('A car', 'withdraw', 'nobody is asking');
 SELECT pg_temp.save('A car', pg_temp.car(), true);
 SELECT pg_temp.yes(pg_temp.p('A car')->>'waiting_by' = 'kj@ficium.net' AND (pg_temp.p('A car')->>'mine')::boolean AND pg_temp.sent() IS NULL);
@@ -147,9 +149,9 @@ COMMIT;
 -- An ended one leaves the document after 30 days, and can be deleted. What it was stays in the history.
 SELECT pg_temp.later('A car', '52 days');
 BEGIN; SELECT pg_temp.who('kj');
-SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put money aside", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7, "image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A jar of coins", "video": "https://media-uat.ficium.net/offers/12-ab.mp4"}'), true); COMMIT;
+SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put money aside", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7, "image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A jar of coins", "video": "https://media-uat.ficium.net/offers/12-ab.mp4", "more": [{"image": "https://media-uat.ficium.net/offers/b.webp", "alt": "Coins"}, {"image": "https://media-uat.ficium.net/offers/a.webp"}]}'), true); COMMIT;
 BEGIN; SELECT pg_temp.who('pj'); SELECT pg_temp.decide('Put', 'approve');
-SELECT pg_temp.yes(jsonb_array_length(pg_temp.sent()->'posts') = 1 AND pg_temp.sent()->'posts'->0->>'product' = 'savings_plan' AND pg_temp.sent()->'posts'->0->>'video' LIKE '%.mp4'); COMMIT;
+SELECT pg_temp.yes(jsonb_array_length(pg_temp.sent()->'posts') = 1 AND pg_temp.sent()->'posts'->0->>'product' = 'savings_plan' AND pg_temp.sent()->'posts'->0->>'video' LIKE '%.mp4' AND pg_temp.sent()->'posts'->0->'more' = '[{"image": "https://media-uat.ficium.net/offers/b.webp", "alt": "Coins"}, {"image": "https://media-uat.ficium.net/offers/a.webp"}]'); COMMIT;
 BEGIN; SELECT pg_temp.who('kj');
 SELECT pg_temp.yes(api.offer_post_delete((pg_temp.p('A car')->>'id')::uuid, (pg_temp.p('A car')->>'version')::bigint)::text = '' AND pg_temp.p('A car') IS NULL);
 SELECT pg_temp.yes(api.offer_posts_view()->'history'->0->>'action' = 'offer_post.deleted' AND api.offer_posts_view()->'history'->0->'post'->>'title' = 'A car or a motorcycle');
@@ -179,6 +181,13 @@ COMMIT;
 BEGIN; SELECT pg_temp.who('pj'); SELECT pg_temp.no('One too', 'approve', 'up to 100 offers'); COMMIT;
 BEGIN; SELECT pg_temp.who('kj'); SELECT pg_temp.yes(api.offer_category_save('home', 'Home')::text = '' AND jsonb_array_length(pg_temp.sent()->'posts') = 100 AND octet_length(pg_temp.sent()::text) < 240000);
 SELECT pg_temp.yes(NOT pg_temp.sent()->'posts'->0 ?| '{days,starts_at}');
+
+-- No limit for one offer, but all together must fit what the app takes: refused in words, and clients keep what they have.
+SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put a lot of photos", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7, "image": "https://media-uat.ficium.net/offers/x.webp", "alt": "A jar of coins"}')
+  || jsonb_build_object('more', (SELECT jsonb_agg(jsonb_build_object('image', 'https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp')) FROM generate_series(1, 1500))), true);
+COMMIT;
+BEGIN; SELECT pg_temp.who('pj'); SELECT pg_temp.no('Put', 'approve', 'more photos and text than the app can take'); COMMIT;
+BEGIN; SELECT pg_temp.who('kj');
 
 -- A product that is switched off meanwhile.
 SELECT pg_temp.save('Put', pg_temp.car('{"title": "Put a little aside", "category": "savings", "product": "savings_plan", "amount": null, "term": null, "days": 7}'), true);

@@ -27,7 +27,7 @@ export function rowsOf(s: State, use: Use): Row[] {
   const rows = s.posts.filter((p) => use.posts[p.id]).map((p): Row => {
     const d = p.shown ?? p;
     return { ...use.posts[p.id]!, id: p.id, title: d.title, product: productOf(s, d.product)?.label ?? d.product,
-      category: s.categories.find((c) => c.code === d.category)?.label ?? d.category, format: d.video ? "Video" : d.image ? "Picture" : "Text only" };
+      category: s.categories.find((c) => c.code === d.category)?.label ?? d.category, format: d.video ? "Video" : d.more ? "Photos" : d.image ? "Picture" : "Text only" };
   });
   return gone.length ? [...rows, { ...add(gone), id: "gone", title: "Deleted offers", product: "", category: "Deleted", format: "Deleted" }] : rows;
 }
