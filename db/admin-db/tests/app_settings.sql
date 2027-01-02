@@ -34,7 +34,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 
 -- 1. The page shows the curated settings only; the bank-side ones are gone.
 BEGIN; SELECT api.begin_session('sub-kj', 'kj@ficium.net', 'r1', NULL, 't') IS NOT NULL;
-SELECT jsonb_array_length(api.settings_view()->'settings') = 53;
+SELECT jsonb_array_length(api.settings_view()->'settings') = 55;
 SELECT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(api.settings_view()->'settings') s WHERE s->>'key' LIKE 'platform.%' OR s->>'key' LIKE 'bid.%');
 SELECT (api.settings_view()->'can'->>'approve')::boolean;
 
@@ -56,6 +56,10 @@ SELECT (api.config_set('security.password_min_length', '12', 1, 'longer password
 SELECT (api.config_set('kyc.countries', '["Mauritius","India","Other"]', 1, 'only markets we serve now'))->>'version' = '2';
 SELECT (api.config_set('app.fia_free_messages', '5', 1, 'neutral setting, no approval'))->>'version' = '2';
 SELECT pg_temp.expect_error($$SELECT api.config_set('security.app_idle_lock_minutes', '30', 2, 'users complain about the lock')$$, 'needs a second admin');
+SELECT (api.config_set('banks.min_left', '2', 1, 'offers without a name are allowed'))->>'version' = '2';
+SELECT pg_temp.expect_error($$SELECT api.config_set('banks.min_left', '1', 2, 'one bank is enough again')$$, 'needs a second admin');
+SELECT pg_temp.expect_error($$SELECT api.config_set('banks.min_left', '0', 2, 'nobody needs to see it')$$, 'between 1 and 20');
+SELECT pg_temp.expect_error($$SELECT api.config_set('banks.choice_on', 'true', 1, 'let clients choose their banks')$$, 'needs a second admin');
 COMMIT;
 
 -- 3b. Switching Fixie off has no safe direction: it applies at once.

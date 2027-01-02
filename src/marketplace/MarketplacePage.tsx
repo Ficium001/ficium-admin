@@ -1,7 +1,7 @@
 /**
  * Marketplace (app site): is the marketplace working? Requests posted, how many got a bid and how
  * fast, how many became deals, and which open requests are still waiting for a first bid.
- * The borrower app counts; this page only shows totals (no borrower, request or bank is named).
+ * The borrower app counts; this page only shows totals (no borrower or request; a bank is named only for how often clients leave it out).
  */
 import { useEffect, useState } from "react";
 import List from "../ui/List";
@@ -114,6 +114,7 @@ export function MarketplaceView({ state, days, busy, error, onDays, tab: asked }
               ))}</tbody>
             </table>
           </Fold>
+          {!!m.left_out?.banks.length && <LeftOut data={m.left_out} posted={f.posted} label={label} />}
         </>}
       <p className="hint" style={{ marginTop: 20 }}>
         A bid counts once it reaches the borrower app, even if the bank later withdraws it. Times run from when the request
@@ -134,6 +135,25 @@ function Products({ rows }: { rows: Marketplace["by_product"] }) {
         { key: "accepted", label: "Accepted", num: true, sort: (p) => p.accepted, cell: (p) => int(p.accepted) },
         { key: "amount", label: "Requested", num: true, sort: (p) => p.requested_amount, cell: (p) => mur(p.requested_amount) },
       ]} />
+  );
+}
+
+/** Only for Ficium: a bank is never told that a client left it out. */
+function LeftOut({ data, posted, label }: { data: NonNullable<Marketplace["left_out"]>; posted: number; label: string }) {
+  return (
+    <Fold title="Banks clients leave out" open={false}>
+      <p className="hint">
+        {int(data.requests)} of {int(posted)} requests in the last {label} were kept from at least one bank. {int(data.clients)}{" "}
+        {data.clients === 1 ? "client has" : "clients have"} a list of banks they never want to ask. Don't share this with banks: they are not told.
+      </p>
+      <table className="table">
+        <caption className="sr-only">Banks by how often clients leave them out</caption>
+        <thead><tr><th scope="col">Bank</th><th scope="col">Country</th><th scope="col" className="num">Requests kept from it</th><th scope="col" className="num">On clients' lists</th></tr></thead>
+        <tbody>{data.banks.map((b) => (
+          <tr key={`${b.country} ${b.name}`}><th scope="row">{b.name}</th><td>{b.country}</td><td className="num">{int(b.requests)}</td><td className="num">{int(b.clients)}</td></tr>
+        ))}</tbody>
+      </table>
+    </Fold>
   );
 }
 

@@ -178,6 +178,10 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
             <input id="p-rate" type="number" min={0.1} max={60} step={0.05} placeholder="9" value={p.exampleRatePct ?? ""}
               onChange={(e) => set({ exampleRatePct: e.target.value === "" ? undefined : Number(e.target.value) })} />
             <span className="hint">Shows clients and banks what share of the pay this loan would take. Always labelled as an example. Not a price.</span></div>
+          <div className="fld"><label htmlFor="p-share">Most of the pay that loans may take (%, optional)</label>
+            <input id="p-share" type="number" min={10} max={100} value={p.maxPaySharePct ?? ""}
+              onChange={(e) => set({ maxPaySharePct: e.target.value === "" ? undefined : Math.round(Number(e.target.value)) })} />
+            <span className="hint">All the client's loans together, this one included. The app marks offers up to it "Fits your pay"; it blocks nothing. Empty: not checked. Raising it needs a second admin.</span></div>
         </div>}
         <p className="hint">The database refuses a request outside these limits too, not just the app.</p>
 
@@ -211,7 +215,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         )}
         {approval && problems.length === 0 && (
           <p className="consequence">{original?.active
-            ? "This widens the limits of a product on offer, so a second admin must approve it before it applies."
+            ? "This widens the limits of a product on offer, or raises how much of the pay loans may take, so a second admin must approve it before it applies."
             : "This switches the product on, so a second admin must approve it before borrowers see it."}</p>
         )}
         <div className="fld"><label htmlFor="p-reason">Reason</label>

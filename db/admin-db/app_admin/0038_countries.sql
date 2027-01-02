@@ -1,4 +1,4 @@
--- 0031_countries.sql — the countries of the borrower app, and a product catalogue for each (KJ, 28 Dec 2026).
+-- 0038_countries.sql — the countries of the borrower app, and a product catalogue for each (KJ, 28 Dec 2026).
 -- Until now the app had one country's rules in its code and one catalogue in rupees. App DB migration
 -- 20270107090000_home_currency holds them per country (topics market.changed, and catalog.published with a country)
 -- and must run first.
@@ -8,8 +8,8 @@
 --    and any change to one that is or was open, takes a second admin (market.approve, never the maker), 72 h.
 --  * The catalogue tables get a country, and row security keeps every function of 0022 to 0030 inside the country the
 --    transaction chose with api.catalog_in(). Nothing chosen: Mauritius, as before.
---  * A new country starts with a copy of another's products: all off, without their info pages (they tell that country's
---    rules), and with amounts in proportion to the two ordinary salaries. Each is then checked, written and switched on.
+--  * A new country starts with a copy of another's products: all off, without their info pages and the share of pay loans may take
+--    (they tell that country's rules), and with amounts in proportion to the two ordinary salaries. Each is then checked, written and switched on.
 SET LOCAL ROLE app_admin_owner;
 SET LOCAL search_path = pg_catalog;
 
@@ -223,7 +223,7 @@ BEGIN
   ) v(fn, times, was, becomes) LOOP
     d := pg_get_functiondef(e.fn::regprocedure);
     n := (length(d) - length(replace(d, e.was, ''))) / length(e.was);
-    IF n <> e.times THEN RAISE EXCEPTION '0031: found % times, not %, in %: %', n, e.times, e.fn, e.was; END IF;
+    IF n <> e.times THEN RAISE EXCEPTION '0038: found % times, not %, in %: %', n, e.times, e.fn, e.was; END IF;
     EXECUTE replace(d, e.was, e.becomes);
   END LOOP;
 END $do$;
@@ -249,7 +249,7 @@ BEGIN
   FOR d IN SELECT x FROM jsonb_array_elements(docs) x LOOP
     n := n + 1;
     -- Its words: that country's name and currency, wherever they are written.
-    s := regexp_replace((d - 'currencies' - 'info')::text, '\m' || f.currency || '\M', t.currency, 'g');
+    s := regexp_replace((d - 'currencies' - 'info' - 'maxPaySharePct')::text, '\m' || f.currency || '\M', t.currency, 'g');
     s := replace(s, (to_jsonb(f.rules->>'name') #>> '{}'), replace(to_jsonb(t.rules->>'name')::text, '"', ''));
     INSERT INTO catalog.product (code, sort, updated_by, doc) VALUES (d->>'code', n * 10, p_actor,
       (s::jsonb - 'exampleRatePct') || jsonb_build_object('active', false,

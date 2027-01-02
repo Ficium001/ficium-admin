@@ -12,7 +12,7 @@
  *                           CF-Connecting-IP is the real client and replaces
  *                           any client-sent X-Forwarded-For (rate limits key
  *                           on it). Otherwise the header could be forged.
- *   MAX_BODY_BYTES          default 4.5 MiB
+ *   MAX_BODY_BYTES          default 4.5 MiB (UPLOADS in routes.ts take more)
  *
  * Stateless by design so it can run as several replicas: anything that must
  * be shared lives in Postgres, never in process memory.
@@ -27,13 +27,15 @@ import {
   decorateResponse,
   readBody,
 } from "./vercel-adapter.js";
-import { ROUTES } from "./routes.js";
+import { ROUTES, UPLOADS } from "./routes.js";
+import { AuthError, requireStaff } from "../api/_lib/access.js";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const HOST = process.env.HOST ?? "::";
 const MAX_BODY = Number(process.env.MAX_BODY_BYTES ?? DEFAULT_MAX_BODY_BYTES);
 const TRUST_CF = process.env.TRUST_CF_CONNECTING_IP === "true";
 const HANDLER_TIMEOUT_MS = 30_000; // longest handler budget
+const UPLOAD_TIMEOUT_MS = 120_000; // 20 MB on a slow line; the handler's budget starts once it is in
 const SHUTDOWN_GRACE_MS = 25_000;
 
 let draining = false;
@@ -81,8 +83,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   let raw: Buffer;
   try {
-    raw = await readBody(req, MAX_BODY);
+    if (UPLOADS[path]) await requireStaff(req.headers);
+    raw = await readBody(req, UPLOADS[path] ?? MAX_BODY);
   } catch (err) {
+    if (err instanceof AuthError) return sendJson(res, err.status, { ok: false, error: err.message });
     if (err instanceof BodyTooLargeError) return sendJson(res, 413, { ok: false, error: "Payload too large" });
     throw err;
   }
@@ -127,7 +131,7 @@ const server = createServer((req, res) => {
 // never closes a connection the tunnel is about to reuse.
 server.keepAliveTimeout = 65_000;
 server.headersTimeout = 66_000;
-server.requestTimeout = HANDLER_TIMEOUT_MS + 5_000;
+server.requestTimeout = UPLOAD_TIMEOUT_MS;
 
 server.on("listening", () => {
   const addr = server.address();

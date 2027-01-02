@@ -11,7 +11,7 @@ describe("admin menu", () => {
       ": Home, Approvals",
       "Customers: Borrowers, KYC reviews, Complaints and cases, Data protection",
       "Marketplace: Performance, Products, Offers, Client information",
-      "App: Countries, App settings, KYC settings, App releases",
+      "App: Countries, App settings, Common questions, KYC settings, App releases",
       "Access: Team, Keys and tokens",
       "Monitoring: Services, Incidents, API traffic, Audit log",
     ]);
@@ -22,7 +22,7 @@ describe("admin menu", () => {
     const app = itemsOf(APP_NAV).map((i) => i.key), portal = itemsOf(PORTAL_NAV).map((i) => i.key);
     expect(new Set(app).size).toBe(app.length);
     expect(new Set(portal).size).toBe(portal.length);
-    expect([...app].sort()).toEqual(["approvals", "audit", "cases", "client-information", "clients", "credentials", "home", "incidents", "kyc", "marketplace", "markets", "offers", "privacy", "products", "releases", "reviews", "services", "settings", "team", "traffic"]);
+    expect([...app].sort()).toEqual(["approvals", "audit", "cases", "client-information", "clients", "credentials", "faqs", "home", "incidents", "kyc", "marketplace", "markets", "offers", "privacy", "products", "releases", "reviews", "services", "settings", "team", "traffic"]);
     expect([...portal].sort()).toEqual(["applications", "approvals", "audit", "commission", "compliance", "countries", "credentials", "home", "incidents", "institutions", "roles", "services", "team", "traffic"]);
   });
 

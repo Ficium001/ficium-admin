@@ -50,7 +50,7 @@ export function makeHandler(deps: Deps) {
     }
     const meta = requestMeta(req.headers);
     try {
-      /** Everything below works in one country's catalogue (row security in the admin DB, 0031_countries). */
+      /** Everything below works in one country's catalogue (row security in the admin DB, 0038_countries). */
       const run = (country: string, fn: (q: Q) => Promise<unknown>) => deps.withAdmin(staff, meta, async (q) => {
         if (country !== HOME) await q("select api.catalog_in($1)", [country]);
         return fn(q);

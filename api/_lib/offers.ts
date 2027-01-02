@@ -1,86 +1,65 @@
 /**
- * Offer fields, limits and validation — shared by the API and the admin form.
- * The database (admin.offer CHECKs + admin.offer_* functions) stays the final
- * authority; this layer gives fast, readable errors before a round-trip.
+ * What an offer can hold, shared by the API and the admin form. The admin database checks it all
+ * again, and the product as well (offers.post, offers._check_post): this gives a readable answer first.
  */
-export const CATEGORIES = ["borrow", "save", "invest"] as const;
-export type Category = (typeof CATEGORIES)[number];
+export const OFFER_LIMITS = { title: [2, 60], text: [10, 400], alt: [5, 200], days: [1, 90] } as const;
+/** What can be uploaded. The browser checks the seconds, the API the size and the kind of file. */
+export const MEDIA_LIMITS = { imageBytes: 2 * 1024 * 1024, videoBytes: 20 * 1024 * 1024, videoSeconds: 60 } as const;
+export const CATEGORY_LIMITS = [2, 24] as const;
+/** Repaid in instalments, so one has an example that can be checked against a client's pay. The app and the database keep the same list. */
+export const LOANS: ReadonlySet<string> = new Set(["personal_loan", "mortgage", "leasing", "sme_loan", "business_loan"]);
 
-/** Must be values of public.product_type on the App DB. */
-export const PRODUCT_TYPES: { value: string; label: string; category: Category }[] = [
-  { value: "mortgage", label: "Home loan", category: "borrow" },
-  { value: "personal_loan", label: "Personal loan", category: "borrow" },
-  { value: "leasing", label: "Vehicle loan / leasing", category: "borrow" },
-  { value: "business_loan", label: "Business loan", category: "borrow" },
-  { value: "overdraft", label: "Overdraft", category: "borrow" },
-  { value: "credit_card", label: "Credit card", category: "borrow" },
-  { value: "fixed_deposit", label: "Fixed deposit", category: "save" },
-  { value: "savings_plan", label: "Savings plan", category: "save" },
-  { value: "government_bonds", label: "Government bonds", category: "invest" },
-  { value: "unit_trust", label: "Unit trust", category: "invest" },
-  { value: "equities", label: "Listed shares", category: "invest" },
-  { value: "offshore_investment", label: "Offshore investment", category: "invest" },
-];
+/** Photos after the first one. alt: what it shows. */
+export type Photo = { image: string; alt?: string };
 
-export const LIMITS = {
-  institution_name: [2, 80], caption: [10, 400], headline: [2, 60], terms: [2, 120],
-  image_tag: [0, 40], image_alt: [0, 200],
-} as const;
-export const MIN_REASON = 10;
-export const VERIFY_DAYS = 30;
-
-export type OfferInput = {
-  institution_name: string; category: Category; product_type: string; caption: string;
-  headline: string; terms: string; image_tag: string | null; image_url: string | null; image_alt: string | null;
-  is_launch: boolean; launch_window_ends: string | null; expires_at: string;
-  source_url: string | null; consent_ref: string | null; verified_at: string | null;
+export type OfferDraft = {
+  category: string; product: string; title: string; text: string;
+  image: string | null;
+  /** With an image, shown until it plays. */
+  video: string | null;
+  /** What the image or the video shows. */
+  alt: string | null;
+  /** The photos after image, in order: clients swipe to them. As many as the writer likes. */
+  more: Photo[] | null;
+  /** A loan's example: how much, over how many months. */
+  amount: number | null; term: number | null;
+  days: number;
+  /** Null: when it is approved. */
+  starts_at: string | null;
 };
 
-// Images must come from our own upload: the R2 media host, offers/ path only.
-const IMAGE_HOST = /^https:\/\/media(-[a-z]+)?\.ficium\.net\/offers\//i;
+// Pictures and videos come from our own upload only: the media host, offers/ path.
+const IMAGE = /^https:\/\/media(-[a-z]+)?\.ficium\.net\/offers\//;
+const PHOTO = /^https:\/\/media(-[a-z]+)?\.ficium\.net\/offers\/[0-9a-zA-Z-]+\.(jpg|png|webp)$/;
+const VIDEO = /^https:\/\/media(-[a-z]+)?\.ficium\.net\/offers\/[0-9a-f-]+\.mp4$/;
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const opt = (v: unknown) => { const s = str(v); return s === "" ? null : s; };
-const iso = (v: unknown) => { const s = opt(v); if (s === null) return null; const t = Date.parse(s); return Number.isNaN(t) ? undefined : new Date(t).toISOString(); };
+const whole = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
+const within = (n: number, [min, max]: readonly [number, number]) => n >= min && n <= max;
 
-/** Returns the normalised offer or the first problem, in plain words. */
-export function parseOffer(body: unknown): { ok: true; data: OfferInput } | { ok: false; error: string } {
+/** The offer, or what is wrong with it. */
+export function parseOffer(body: unknown): OfferDraft | string {
   const b = (body ?? {}) as Record<string, unknown>;
-  const len = (k: keyof typeof LIMITS, label: string) => {
-    const v = str(b[k]); const [min, max] = LIMITS[k];
-    if (v.length < min || v.length > max) return `${label} must be ${min}–${max} characters`;
-    return null;
-  };
-  const problems = [
-    len("institution_name", "Provider name"), len("caption", "Caption"), len("headline", "Headline"),
-    len("terms", "Terms"), len("image_tag", "Image tag"), len("image_alt", "Image description"),
-  ].filter(Boolean);
-  if (problems.length) return { ok: false, error: problems[0]! };
-
-  const category = str(b.category) as Category;
-  if (!CATEGORIES.includes(category)) return { ok: false, error: "Choose borrow, save or invest" };
-  const product = PRODUCT_TYPES.find((p) => p.value === str(b.product_type));
-  if (!product) return { ok: false, error: "Unknown product type" };
-  if (product.category !== category) return { ok: false, error: `${product.label} belongs under ${product.category}` };
-
-  const image_url = opt(b.image_url);
-  if (image_url && !IMAGE_HOST.test(image_url)) return { ok: false, error: "Upload the image here; external image links aren't allowed" };
-  const source_url = opt(b.source_url);
-  if (source_url && !/^https:\/\//i.test(source_url)) return { ok: false, error: "Source link must start with https://" };
-
-  const expires_at = iso(b.expires_at), verified_at = iso(b.verified_at), launch_window_ends = iso(b.launch_window_ends);
-  if (!expires_at) return { ok: false, error: "Expiry date is required" };
-  if (verified_at === undefined || launch_window_ends === undefined) return { ok: false, error: "A date is not valid" };
-  const is_launch = b.is_launch === true;
-  if (is_launch && !launch_window_ends) return { ok: false, error: "A launch needs a launch window end date" };
-  if (launch_window_ends && launch_window_ends > expires_at) return { ok: false, error: "Launch window can't end after the offer expires" };
-
-  return { ok: true, data: {
-    institution_name: str(b.institution_name), category, product_type: product.value,
-    caption: str(b.caption), headline: str(b.headline), terms: str(b.terms),
-    image_tag: opt(b.image_tag), image_url, image_alt: opt(b.image_alt),
-    is_launch, launch_window_ends: is_launch ? launch_window_ends : null, expires_at,
-    source_url, consent_ref: opt(b.consent_ref), verified_at,
-  } };
+  const title = str(b.title), text = str(b.text), image = str(b.image) || null, video = str(b.video) || null, alt = str(b.alt) || null;
+  const more = (Array.isArray(b.more) ? b.more : []).map((x: unknown): Photo => { const p = (x ?? {}) as Record<string, unknown>; return { image: str(p.image), ...(str(p.alt) && { alt: str(p.alt) }) }; });
+  const amount = whole(b.amount), term = whole(b.term), days = whole(b.days);
+  const start = str(b.starts_at) ? Date.parse(str(b.starts_at)) : null;
+  if (!/^[a-z][a-z0-9_]{1,29}$/.test(str(b.category))) return "Choose a category";
+  if (!/^[a-z][a-z0-9_-]{1,39}$/.test(str(b.product))) return "Choose a product";
+  if (!within(title.length, OFFER_LIMITS.title)) return "The title needs 2 to 60 characters";
+  if (!within(text.length, OFFER_LIMITS.text)) return "The text needs 10 to 400 characters";
+  if (/%/.test(title + text)) return "Leave out rates: only a bank's reply has one";
+  if (image && !IMAGE.test(image)) return "Upload the picture here: links to other sites aren't allowed";
+  if (video && !VIDEO.test(video)) return "Upload the video here: links to other sites aren't allowed";
+  if (video && !image) return "A video needs a picture, shown until it plays";
+  if (image && !(alt && within(alt.length, OFFER_LIMITS.alt))) return "Describe the picture or video in 5 to 200 characters, for clients who can't see it";
+  if (more.length && !image) return "Upload the first photo";
+  if (more.some((p) => !PHOTO.test(p.image))) return "Upload the photos here: links to other sites aren't allowed";
+  if (more.some((p) => (p.alt ?? "").length > OFFER_LIMITS.alt[1])) return "Describe each photo in up to 200 characters";
+  if ((amount === null) !== (term === null)) return "An example needs an amount and a number of months";
+  if (days === null || !within(days, OFFER_LIMITS.days)) return "It can be shown for 1 to 90 days";
+  if (Number.isNaN(start)) return "The start date is not valid";
+  return { category: str(b.category), product: str(b.product), title, text, image, video, alt: image ? alt : null, more: more.length ? more : null, amount, term, days,
+    starts_at: start === null ? null : new Date(start).toISOString() };
 }
 
 export const isUuid = (v: unknown): v is string =>

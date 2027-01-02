@@ -1,6 +1,6 @@
 /**
  * Kept in step with the borrower app (ficium: src/individual/requests/catalog/types.ts).
- * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies, 0030_loan_currencies, 0031_countries); this
+ * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies, 0030_loan_currencies, 0038_countries); this
  * copy gives instant feedback while editing. Only here and in the DB: a product on offer needs
  * an info page. The app shows a product without one rather than drop the whole catalogue.
  *
@@ -125,6 +125,8 @@ const productSchema = z.object({
   typicalMaxFinancedPct: z.number().int().min(1).max(100).default(80),
   /** Yearly rate used only to show what a loan might cost each month; the app uses 9 when there is none. */
   exampleRatePct: z.number().min(0.1).max(60).optional(),
+  /** The most of a client's pay their loans may take, for "Fits my pay" on the Offers tab. Not checked when there is none. */
+  maxPaySharePct: z.number().int().min(10).max(100).optional(),
   /** Words that open this product from a link, e.g. /requests/new?type=vehicle. */
   aliases:       z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(10).default([]),
   info:          infoSchema.optional(),
@@ -179,6 +181,7 @@ export function needsApproval(old: CatalogProduct | null, next: CatalogProduct, 
   if (!old || !old.active) return true;
   return next.minAmount < old.minAmount || next.maxAmount > old.maxAmount
       || next.minTerm < old.minTerm || next.maxTerm > old.maxTerm
+      || (next.maxPaySharePct ?? 0) > (old.maxPaySharePct ?? 0)
       || (next.currencies ?? [home]).some((c) => !(old.currencies ?? [home]).includes(c))
       || (CURRENCY_RULES.indexOf(ruleOf(next)) > CURRENCY_RULES.indexOf(ruleOf(old)) && (next.currencies ?? [home]).some((c) => c !== home));
 }

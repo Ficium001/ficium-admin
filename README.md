@@ -4,8 +4,8 @@ Ficium's internal staff app. Not customer-facing. Modules:
 
 - **KYC checks** — turn a verification check on (immediate) or ask to turn it off (a second admin must
   approve; never your own request), with a required reason and a full change history.
-- **Offers** — create, approve, publish, re-verify and withdraw the provider offers shown in the borrower
-  app's Offers feed. See *Offers* below.
+- **Offers** — what Ficium posts on the borrower app's Offers tab, by category, for a number of days. Never a
+  bank's advert. A second admin approves each one. See *Offers* below.
 - **App releases** — which versions of the iPhone and Android apps may still run. Per platform: the
   latest version in the store, the minimum version allowed (anything older must update before it can be
   used) and the store link. Every change is four-eyes: one admin asks with a reason, a different admin
@@ -119,6 +119,7 @@ can't be offered without its page (admin DB, `0028_product_info`). **Currencies*
 rupees. The app's database converts at the day's rate and refuses what is outside them; so does each bank's.
 For a loan, *Which one a client can choose* starts on the currency of their salary only (`0030_loan_currencies`): the loan,
 the offers and the repayments are all in it. Adding a currency to a product on offer, or loosening that, takes a second admin.
+*Most of the pay that loans may take* decides which offers the app marks *Fits your pay*: see *Offers*.
 
 *Last checked on* is the day somebody last compared the
 rules with their source, and clients see both. Where the rules come from:
@@ -145,9 +146,17 @@ admin, and it can't open while a rule or a product on offer is missing. Its curr
 
 *Products* shows one country at a time. The country is the last part of the address (`#products/edit/leasing/KE`); none is Mauritius.
 
-- Database: `app_admin/0031_countries.sql` (row security keeps each catalogue apart); tests `db/admin-db/tests/countries.sql`,
+- Database: `app_admin/0038_countries.sql` (row security keeps each catalogue apart); tests `db/admin-db/tests/countries.sql`,
   `api/_tests/markets.test.ts`, `src/markets/markets.test.tsx`. Served as `/api/kyc?module=markets`.
 - The App DB needs `20270107090000_home_currency` first. Topics: `market.changed`, and `catalog.published` with a `country`.
+
+### Common questions
+
+App site, **Common questions**. Ready answers clients read next to Fixie, in the borrower app; they use none of a client's
+messages. Saving changes the draft only: clients keep reading the approved text until a second admin, who neither asked for it
+nor wrote it, approves the new one. Hiding one, or changing the order, applies at once (admin DB, `0033_faqs`; topic `faq.published`).
+Leave out rates and rules that change. *Then asked Fixie* counts clients who read an answer and still asked: a high number
+means the answer isn't clear enough. Counts are totals; nobody is named.
 
 ### Complaints and cases
 
@@ -401,28 +410,40 @@ Details: [docs/CLOUDFLARE_RAILWAY.md](docs/CLOUDFLARE_RAILWAY.md).
 
 ## Offers
 
+App site, under **Marketplace**. An offer opens a product of the catalogue. It names no bank and gives no rate: the client asks,
+and every bank with that product can reply (admin DB, `0036_offer_posts`; topic `offers.published`).
+
 ```
-draft ──approve (reason)──► approved ──publish──► published ──withdraw (reason)──► withdrawn
-  ▲                                                   │
-  └──────────────── any edit sends it back to draft ──┘   (live version stays until republished)
+draft ──ask──► waiting ──a second admin approves──► on show, 1 to 90 days ──► ended ──ask again──► waiting
+                  │                                        │
+                  └──rejected, with a reason──► draft      └──taken off, with a reason──► ended
 ```
 
-- Writes only through the admin DB's `api.offer_save / _approve / _publish / _withdraw / _reverify`, each
-  with the version the admin opened (a stale screen gets 409). Every action is in `audit.event` with a
-  before/after snapshot. Publish, re-verify and withdraw reach `public.offer_listing` through the outbox.
-- Approval refuses an offer without image + description, source link, provider consent reference, a
-  future expiry, and rates verified within 30 days. **Maker-checker is enforced** while
-  `platform.maker_checker_on` is true: the last editor cannot approve (decision 2026-10-25), so a second
-  admin (e.g. `compliance` role) is needed to approve offers.
-- A published offer leaves the borrower feed on its own at expiry or 30 days after the last verification.
-  Use *Record re-verification* to keep it live.
-- **Images** go to the R2 bucket `ficium-media-<env>`, served at `media<suffix>.ficium.net`
-  (path `offers/<uuid>.<ext>`, unguessable, create-only so an approved image can't be swapped).
-  The admin app API writes with an R2 token scoped to that one bucket (Doppler `ficium-admin` app
-  config: `R2_*`, `MEDIA_PUBLIC_URL`); the portal admin API holds no media key. JPEG/PNG/WebP, 2 MB
-  max, content checked against the declared type. Missing or partial R2 config fails closed.
-- The borrower app only renders images from the media host (`offers/` path) and only reads
-  `public.offer_listing`. This app never reads borrower tables.
+- **What it has:** a category, a product, a title, a text, how many days it is shown and, if you like, a first day, photos (as many as you like, clients swipe) and a video.
+  The days start with the approval, or on that first day. Nothing has to be done at the end: the app knows when each one stops.
+- **Four-eyes:** the second admin neither asked for it nor last edited it. Saving changes the draft only: clients keep the approved
+  one until the new one is approved, and its days go on from where they started. Taking one off needs a reason and no second admin.
+- **Refused:** a "%" in the title or the text, a product that is switched off, a loan's example outside the product's limits. That it
+  names no bank and promises nothing, also in the picture, is for the second admin to check.
+- **Categories** have their own tab. They only sort what is there, so a new name or order applies without a second admin.
+- **Fits my pay:** a loan has an example, an amount and a number of months. The app works out the monthly cost at the product's
+  *example rate*, adds what the client repays now, and marks the offer *Fits your pay* while that stays within the product's
+  *Most of the pay that loans may take* (Products; `0035_pay_share`). A client can filter by it. Nothing is hidden otherwise, and nobody
+  is refused. It is worked out on the client's phone and kept nowhere, and the tab never writes out what the client earns. Home loans start at 50%, the Bank of Mauritius's limit; other
+  loans to a person at 40%, Ficium's own choice; business loans have none. Raising it takes a second admin.
+- **Reporting** has its own tab: views, phones reached, opened, saved, shared, video played and watched to the end, requests, and what
+  came of them up to deals done. For 7, 30 or 90 days or 12 months, by day or week, by offer, category and format, and as a CSV file. Each offer opens its own page.
+  The app counts, in totals: no client, request or bank is named, and banks are not told where a request came from. A view is half of
+  the offer on the screen for a second, once in 30 minutes. *Phones reached* is the first view on a phone or browser, kept on it.
+- Up to 100 offers go out, those that ended in the last 30 days included: the app takes a document of up to 256 KB.
+- **Pictures and videos** go to the R2 bucket `ficium-media-<env>`, served at `media<suffix>.ficium.net` (path `offers/<uuid>.<ext>`,
+  unguessable, create-only so an approved one can't be swapped). The API (`/api/offer-media`) writes with an R2 token for that one bucket
+  (Doppler: `R2_*`, `MEDIA_PUBLIC_URL`). JPEG, PNG or WebP up to 2 MB, or MP4 with H.264 up to 20 MB and 60 seconds, checked against
+  the declared type. The app shows them from that host only. A video has a picture until it plays: a still is made if none is given. It
+  plays without sound while it is on the screen, and not by itself for a client whose phone asks for less movement or data.
+  Missing or partial R2 settings fail closed.
+
+Banks' adverts ended with `0036`. `offers.offer` keeps them as a record, and `public.offer_listing` in the App DB stays for older apps, empty.
 
 ## Admin database (Neon)
 

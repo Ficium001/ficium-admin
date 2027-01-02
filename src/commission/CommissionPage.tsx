@@ -1,3 +1,4 @@
+import { download as save } from "../shared/csv";
 import { useState } from "react";
 import { load, ask, scope, statement, statementCsv, preview, working, type View, type Rule, type Statement } from "./api";
 import { day, describe } from "./describe";
@@ -300,10 +301,7 @@ function StatementSection({ banks }: { banks: View["institutions"] }) {
   };
   const download = () => {
     if (!st) return;
-    const url = URL.createObjectURL(new Blob([statementCsv(st)], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `ficium-commission-${st.institution.name.replace(/[^A-Za-z0-9]+/g, "-")}-${st.month}.csv`;
-    a.click(); URL.revokeObjectURL(url);
+    save(`ficium-commission-${st.institution.name.replace(/[^A-Za-z0-9]+/g, "-")}-${st.month}.csv`, statementCsv(st));
   };
   const cur = st?.totals.currencies[0] ?? "MUR";
   return (

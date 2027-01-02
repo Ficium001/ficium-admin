@@ -1,4 +1,4 @@
--- Exercises 0031_countries: adding a country with a copy of another's products, keeping catalogues apart, what applies at
+-- Exercises 0038_countries: adding a country with a copy of another's products, keeping catalogues apart, what applies at
 -- once and what takes a second admin, what must be there before it opens, and what is sent to the app.
 --
 -- Run against a SCRATCH app_admin database only (it creates admins). From db/admin-db:
@@ -39,7 +39,7 @@ BEGIN; SELECT api.begin_session('sub-op', 'op@ficium.net', 'r0', NULL, 't') IS N
 :kj
 SELECT jsonb_array_length(api.market_view()->'countries') = 1;
 SELECT api.market_view()->'countries'->0 @> '{"country": "MU", "currency": "MUR", "status": "live", "version": 1, "missing": [], "products": 17}';
-SELECT api.catalog_view() @> '{"country": "MU", "currency": "MUR", "published_version": 3}';
+SELECT api.catalog_view() @> '{"country": "MU", "currency": "MUR", "published_version": 5}';
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
 COMMIT;
 
@@ -64,7 +64,7 @@ COMMIT;
 SELECT api.catalog_in('KE') IS NOT NULL;
 SELECT api.catalog_view() @> '{"country": "KE", "currency": "KES", "published_version": 0}';
 SELECT jsonb_array_length(api.catalog_view()->'products') = 17;
-SELECT bool_and(NOT (p->'doc'->>'active')::boolean AND NOT p->'doc' ? 'info' AND NOT p->'doc' ? 'exampleRatePct') FROM jsonb_array_elements(api.catalog_view()->'products') p;
+SELECT bool_and(NOT (p->'doc'->>'active')::boolean AND NOT p->'doc' ? 'info' AND NOT p->'doc' ? 'exampleRatePct' AND NOT p->'doc' ? 'maxPaySharePct') FROM jsonb_array_elements(api.catalog_view()->'products') p;
 SELECT (api.catalog_view()->'products')::text !~ 'MUR|Mauritius|rupee';
 SELECT p->'doc'->'currencies' = '["KES","USD","EUR","GBP"]' FROM jsonb_array_elements(api.catalog_view()->'products') p WHERE p->>'code' = 'leasing';
 SELECT NOT (api.catalog_view()->'quiz'->'doc'->>'enabled')::boolean;
@@ -114,7 +114,7 @@ SELECT count(*) = 1 AND bool_and(aggregate_id = 'KE' AND aggregate_version = 1 A
        AND jsonb_array_length(payload->'doc'->'products') = 17) FROM outbox.event WHERE topic = 'catalog.published' AND aggregate_id <> 'global';
 SET ROLE :api_role;
 :kj
-SELECT api.catalog_view() @> '{"published_version": 3}';
+SELECT api.catalog_view() @> '{"published_version": 5}';
 SELECT NOT (api.catalog_view()->'history')::text ~ 'offer it in Kenya';
 SELECT api.catalog_in('KE') IS NOT NULL;
 SELECT api.catalog_view()->'history' @> '[{"resource": "personal_loan"}]';

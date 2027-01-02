@@ -7,7 +7,7 @@ export type Request = {
   status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
   maker: string; checker: string | null; decision_note: string | null; created_at: string; expires_at: string;
   decided_at: string | null; version: number; mine: boolean;
-  /** Whose catalogue. Not sent before 0031_countries: Mauritius. */
+  /** Whose catalogue. Not sent before 0038_countries: Mauritius. */
   country?: string; currency?: string;
 };
 type Change = { id: number; at: string; action: string; resource: string; actor: string; reason: string | null; requested_by: string | null };

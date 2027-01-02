@@ -9,7 +9,7 @@
  *     { op: "request", country, rules, status, version, reason }    open, pause, or change one that is or was open
  *     { op: "approve" | "reject" | "withdraw", id, version, note? }
  *
- * The admin DB checks every rule, who may do what, and that a country has all it needs before it opens (0031_countries).
+ * The admin DB checks every rule, who may do what, and that a country has all it needs before it opens (0038_countries).
  */
 import { AuthError, type Staff } from "./access.js";
 import { requestMeta, dbError, type Q } from "./admin-db.js";

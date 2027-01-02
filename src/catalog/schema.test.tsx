@@ -32,6 +32,13 @@ describe("catalogue rules in the admin site (same as the admin DB)", () => {
     expect(needsApproval(old, { ...old, hint: "new words" }, "MUR")).toBe(false);
     expect(needsApproval(null, { ...old, active: false }, "MUR")).toBe(false);
   });
+  it("raising how much of the pay loans may take needs a second admin; lowering it or taking it away doesn't", () => {
+    const old = { ...leasing(), maxPaySharePct: 40 };
+    expect([45, 40, 30, undefined].map((maxPaySharePct) => needsApproval(old, { ...old, maxPaySharePct }, "MUR"))).toEqual([true, false, false, false]);
+    expect(needsApproval(leasing(), old, "MUR")).toBe(true);
+    expect(productProblems({ ...old, maxPaySharePct: 5 }, products, quiz, "MUR").join()).toMatch(/maxPaySharePct/);
+    expect(describeChange({ new_doc: old, current_doc: leasing() } as Request).join()).toContain("not checked → 40%");
+  });
   it("a product on offer needs its info page, and says what is missing from it", () => {
     const { info, ...without } = leasing();
     expect(productProblems(without, products, quiz, "MUR").join()).toMatch(/write its info page before offering it/);

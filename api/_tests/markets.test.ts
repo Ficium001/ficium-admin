@@ -39,7 +39,7 @@ describe("countries API", () => {
   });
   it("is reached at module=markets", async () => {
     const other = vi.fn(), markets = vi.fn();
-    await route(other, other, other, other, other, markets)({ query: { module: "markets" } } as never, res());
+    await route(other, other, other, other, other, other, markets)({ query: { module: "markets" } } as never, res());
     expect(markets).toHaveBeenCalledOnce(); expect(other).not.toHaveBeenCalled();
   });
 });

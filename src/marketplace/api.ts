@@ -11,6 +11,7 @@ export type Marketplace = {
   hours_to_first_bid: Spread; hours_to_acceptance: Spread;
   status: Record<string, number>; by_product: ProductRow[]; weekly: Week[];
   now: { open: number; open_no_bid_24h: number; oldest_no_bid_hours: number | null };
+  left_out: { requests: number; clients: number; banks: { name: string; country: string; requests: number; clients: number }[] } | null;
 };
 export type Loaded = { actor: string; marketplace: Marketplace };
 
