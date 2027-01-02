@@ -23,7 +23,7 @@ describe("admin menu", () => {
     expect(new Set(app).size).toBe(app.length);
     expect(new Set(portal).size).toBe(portal.length);
     expect([...app].sort()).toEqual(["approvals", "audit", "cases", "client-information", "clients", "credentials", "faqs", "home", "incidents", "kyc", "marketplace", "markets", "offers", "privacy", "products", "releases", "reviews", "services", "settings", "team", "traffic"]);
-    expect([...portal].sort()).toEqual(["applications", "approvals", "audit", "commission", "compliance", "countries", "credentials", "home", "incidents", "institutions", "roles", "services", "team", "traffic"]);
+    expect([...portal].sort()).toEqual(["applications", "approvals", "audit", "commission", "compliance", "countries", "credentials", "home", "incidents", "institutions", "services", "team", "traffic"]);
   });
 
   it("has a page, an icon and a line of explanation for every entry", () => {

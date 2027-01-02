@@ -4,7 +4,6 @@
  * GET  /api/institutions                     -> { institutions, catalog, requests, anonymous_bids }
  *                                               (anonymous_bids: the switch for every bank, portal-api
  *                                               db/113; null while portal-api does not have it)
- * GET  /api/institutions?view=groups         -> { groups }  (read-only role templates)
  * GET  /api/institutions?view=controls&institution_id=…  -> { controls }  (one bank's four-eyes
  *                                               switches and who locked each, portal-api db/109)
  * GET  /api/institutions?view=products&institution_id=…  -> { products }  (every product, and
@@ -219,9 +218,6 @@ export function makeHandler(deps: Deps) {
             deps.portal("query", { op: "holidays.list", args: {} }, actor).catch(() => null),
           ]);
           return res.status(200).json({ requests: [...asked, ...holidaysAsked], countries, holidays });
-        }
-        if (one(req.query?.view) === "groups") {
-          return res.status(200).json({ groups: await deps.portal("query", { op: "groups.list", args: {} }, actor) });
         }
         const [institutions, catalog, market] = await Promise.all([
           deps.portal("query", { op: "institutions.list", args: {} }, actor),
