@@ -24,6 +24,9 @@ import * as settings from "../settings/api";
 import { show } from "../settings/show";
 import * as catalog from "../catalog/api";
 import { describe as describeProduct } from "../catalog/describe";
+import { inCountry } from "../catalog/address";
+import * as markets from "../markets/api";
+import { changes as marketChanges, title as marketTitle, consequence as marketConsequence } from "../markets/describe";
 import * as faqs from "../faqs/api";
 import * as offers from "../offers/api";
 import OfferMedia from "../offers/Media";
@@ -121,9 +124,18 @@ const APP: Source[] = [
         body: s && <ChangeTable r={{ change: { rows: [{ field: s.label, before: show(s, s.value), after: show(s, r.new_value) }] } }} hint={null} />,
         consequence: info ? "Banks would see this item earlier." : "This makes the app less safe than it is now.", ...decider(settings.decide, r) };
     }); } },
-  { area: "Products", load: async () => { const v = await catalog.load(); return pendingOnly(v.requests).map((r): Approval => ({
-      ...asked(r, v.can.approve), area: "Products", page: "products/list", title: r.new_doc.label,
+  { area: "Products", load: async () => {
+      // A catalogue is read per country: Mauritius's says where else something waits.
+      const v = await catalog.load();
+      const others = await Promise.all(v.countries.filter((c) => c.country !== v.country && c.pending > 0).map((c) => catalog.load(c.country)));
+      const name = (c = "MU") => (c === "MU" ? "" : `, ${v.countries.find((x) => x.country === c)?.name ?? c}`);
+      return [v, ...others].flatMap((s) => pendingOnly(s.requests)).map((r): Approval => ({
+      ...asked(r, v.can.approve), area: "Products", page: inCountry("products/list", r.country ?? "MU"), title: `${r.new_doc.label}${name(r.country)}`,
       body: <ul className="bullets">{describeProduct(r).map((d) => <li key={d}>{d}</li>)}</ul>, ...decider(catalog.decide, r),
+    })); } },
+  { area: "Countries", load: async () => { const v = await markets.load(); return pendingOnly(v.requests).map((r): Approval => ({
+      ...asked(r, v.can.approve), area: "Countries", page: "markets/list", title: marketTitle(r), grave: r.new_status !== r.old_status,
+      body: <ChangeTable r={{ change: { rows: marketChanges(r) } }} hint={null} />, consequence: marketConsequence(r), ...decider(markets.decide, r),
     })); } },
   { area: "Common questions", load: async () => { const v = await faqs.load(); return v.faqs.filter((f) => f.waiting_by).map((f): Approval => ({
       id: f.id, area: "Common questions", page: "faqs/list", title: `${f.shown ? "New text" : "Show clients"}: ${f.question}`,

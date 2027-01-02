@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { MIN_REASON } from "../../api/_lib/checks";
-import { COLORS, CURRENCIES, ICON_NAMES, READS_PAY, PRODUCT_TYPES, needsApproval, productProblems,
+import { COLORS, currenciesFor, ICON_NAMES, READS_PAY, PRODUCT_TYPES, needsApproval, productProblems,
   type CatalogProduct, type CatalogQuestion, type CatalogQuiz, type ProductPage, type QuestionType } from "./schema";
 import { LinesBox } from "./ListBox";
-import { currencies } from "./describe";
+import { currencies, money } from "./describe";
 import { QuestionCard, QUESTION_TYPE_OPTIONS, blankQuestion } from "./QuestionCard";
 import { saveProduct, deleteProduct, type ProductRow, type State } from "./api";
 
@@ -15,19 +15,18 @@ const TYPE_NAMES: Record<string, string> = {
   business_account: "Business account",
 };
 export const typeName = (t: string) => TYPE_NAMES[t] ?? t;
-const mur = (n: number) => `MUR ${new Intl.NumberFormat("en-MU").format(n)}`;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^[^a-z]+/, "").slice(0, 40);
 
 /** Repaid in instalments, so a monthly cost can be shown (same list as the app's database). */
 const LOANS = new Set<string>(["personal_loan", "mortgage", "leasing", "sme_loan", "business_loan"]);
 
 /** A new product, switched off until it is ready and a second admin switches it on. */
-function blankProduct(): CatalogProduct {
+function blankProduct(home: string): CatalogProduct {
   return {
     code: "", productType: "personal_loan", active: false, label: "", hint: "", icon: "Wallet", color: "ficium",
     minAmount: 10_000, maxAmount: 1_000_000, defaultAmount: 100_000, minTerm: 6, maxTerm: 60, defaultTerm: 24,
     typicalMaxFinancedPct: 80, aliases: [],
-    questions: [blankQuestion("amount", 1), blankQuestion("term", 2)],
+    questions: [blankQuestion("amount", 1, home), blankQuestion("term", 2, home)],
   };
 }
 
@@ -54,8 +53,8 @@ function savedKeys(p: CatalogProduct | null): Set<string> {
 export function ProductEditor({ row, state, onSaved, onCancel }: {
   row: ProductRow | null; state: State; onSaved: (s: State) => void; onCancel: () => void;
 }) {
-  const original = row?.doc ?? null;
-  const [p, setP] = useState<CatalogProduct>(() => structuredClone(original ?? blankProduct()));
+  const original = row?.doc ?? null, home = state.currency, CURRENCIES = currenciesFor(home);
+  const [p, setP] = useState<CatalogProduct>(() => structuredClone(original ?? blankProduct(home)));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -64,8 +63,8 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
 
   const others = state.products.map((r) => r.doc);
   const doc = withoutBlankPage(p);
-  const problems = productProblems(doc, others, state.quiz.doc as CatalogQuiz);
-  const approval = needsApproval(original, doc);
+  const problems = productProblems(doc, others, state.quiz.doc as CatalogQuiz, home);
+  const approval = needsApproval(original, doc, home);
   const isNew = !row;
   const set = (patch: Partial<CatalogProduct>) => setP((x) => ({ ...x, ...patch }));
   const num = (k: keyof CatalogProduct) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -126,8 +125,8 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         <LinesBox id="p-watch" label="Before you decide, one per line" value={page.watch} onChange={(watch) => setPage({ watch })} />
         <div className="two">
           <div className="fld"><label htmlFor="p-source">Source of the rules (optional)</label>
-            <input id="p-source" maxLength={80} placeholder="Bank of Mauritius" value={page.source ?? ""} onChange={(e) => setPage({ source: e.target.value || undefined })} />
-            <span className="hint">Clients see: "Source: Bank of Mauritius".</span></div>
+            <input id="p-source" maxLength={80} placeholder="The central bank" value={page.source ?? ""} onChange={(e) => setPage({ source: e.target.value || undefined })} />
+            <span className="hint">Clients see: "Source: …".</span></div>
           <div className="fld"><label htmlFor="p-checked">Last checked on</label>
             <input id="p-checked" type="date" max={today()} value={page.checkedOn} onChange={(e) => setPage({ checkedOn: e.target.value })} />
             <span className="hint">Change it only after checking the rules again.</span></div>
@@ -135,29 +134,29 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
 
         <h2>Limits</h2>
         <div className="two">
-          <div className="fld"><label htmlFor="p-min">Smallest amount (MUR)</label><input id="p-min" type="number" min={0} value={p.minAmount} onChange={num("minAmount")} /></div>
-          <div className="fld"><label htmlFor="p-max">Largest amount (MUR)</label><input id="p-max" type="number" min={1} value={p.maxAmount} onChange={num("maxAmount")} /></div>
-          <div className="fld"><label htmlFor="p-def">Starting amount (MUR)</label><input id="p-def" type="number" min={0} value={p.defaultAmount} onChange={num("defaultAmount")} /></div>
+          <div className="fld"><label htmlFor="p-min">Smallest amount ({home})</label><input id="p-min" type="number" min={0} value={p.minAmount} onChange={num("minAmount")} /></div>
+          <div className="fld"><label htmlFor="p-max">Largest amount ({home})</label><input id="p-max" type="number" min={1} value={p.maxAmount} onChange={num("maxAmount")} /></div>
+          <div className="fld"><label htmlFor="p-def">Starting amount ({home})</label><input id="p-def" type="number" min={0} value={p.defaultAmount} onChange={num("defaultAmount")} /></div>
         </div>
         <fieldset className="fld" style={{ border: 0, padding: 0, margin: 0 }}><legend>Currencies clients can choose</legend>
           {CURRENCIES.map((c) => (
-            <label key={c} className="check"><input type="checkbox" checked={(p.currencies ?? ["MUR"]).includes(c)}
-              onChange={(e) => set({ currencies: CURRENCIES.filter((x) => (x === c ? e.target.checked : (p.currencies ?? ["MUR"]).includes(x))) })} /> {c}</label>
+            <label key={c} className="check"><input type="checkbox" checked={(p.currencies ?? [home]).includes(c)}
+              onChange={(e) => set({ currencies: CURRENCIES.filter((x) => (x === c ? e.target.checked : (p.currencies ?? [home]).includes(x))) })} /> {c}</label>
           ))}
-          <span className="hint">The list next to the amount. It starts on the client's own: MUR in Mauritius. The amounts above stay in MUR and are
+          <span className="hint">The list next to the amount. It starts on the client's own. The amounts above stay in {home} and are
             converted at the day's rate; a currency without a recent rate is left out.</span></fieldset>
-        {READS_PAY.has(p.productType) && (p.currencies ?? ["MUR"]).some((c) => c !== "MUR") && <>
+        {READS_PAY.has(p.productType) && (p.currencies ?? [home]).some((c) => c !== home) && <>
           <div className="fld"><label htmlFor="p-fxrule">Which one a client can choose</label>
             <select id="p-fxrule" value={p.currencyRule ?? "any"} onChange={(e) => set({ currencyRule: e.target.value as CatalogProduct["currencyRule"] })}>
               <option value="pay">Same as their salary only</option>
-              <option value="pay_or_mur">Same as their salary, or MUR</option>
+              <option value="pay_or_mur">Same as their salary, or {home}</option>
               <option value="any">Any of the currencies above</option>
             </select>
-            <span className="hint">They repay in the same currency. Paid in a currency that isn't ticked, or has no recent rate: MUR, with the warning below.
+            <span className="hint">They repay in the same currency. Paid in a currency that isn't ticked, or has no recent rate: {home}, with the warning below.
               A looser choice needs a second admin.</span></div>
           <div className="fld"><label htmlFor="p-fxnote">Exchange rate warning (optional)</label>
             <textarea id="p-fxnote" rows={2} maxLength={240} value={p.currencyNote ?? ""} onChange={(e) => set({ currencyNote: e.target.value || undefined })}
-              placeholder="You are paid in EUR and would repay in MUR. If the exchange rate moves, your repayments can take more of your pay." />
+              placeholder={`You are paid in EUR and would repay in ${home}. If the exchange rate moves, your repayments can take more of your pay.`} />
             <span className="hint">Shown when the loan is not in the currency of the client's pay. Left empty, the app uses the words above with the client's own currencies.</span></div>
         </>}
         <div className="two">
@@ -189,7 +188,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         <h2>Questions, in order</h2>
         <ul className="stack" style={{ listStyle: "none" }}>
           {p.questions.map((q, i) => (
-            <QuestionCard key={i} q={q} n={i + 1} lockedKeys={locked}
+            <QuestionCard key={i} home={home} q={q} n={i + 1} lockedKeys={locked}
               locked={q.type !== "amount" && q.type !== "term" && q.type !== "financing" && q.type !== "choices" && locked.has(q.key)}
               onChange={(x) => setQ(i, x)} onMove={(d) => moveQ(i, d)}
               onRemove={() => set({ questions: p.questions.filter((_, j) => j !== i) })}
@@ -199,14 +198,14 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
         <div className="fld"><label htmlFor="p-addq">Add a question</label>
           <select id="p-addq" value="" onChange={(e) => {
             if (!e.target.value) return;
-            set({ questions: [...p.questions, blankQuestion(e.target.value as QuestionType, p.questions.length + 1)] });
+            set({ questions: [...p.questions, blankQuestion(e.target.value as QuestionType, p.questions.length + 1, home)] });
           }}>
             <option value="">Choose the kind of question…</option>
             {QUESTION_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></div>
 
         <h2>Preview</h2>
-        <Preview p={doc} />
+        <Preview p={doc} home={home} />
 
         {problems.length > 0 && (
           <div className="confirm grave" role="alert">
@@ -226,7 +225,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
           {row && !confirmDelete && <button className="ghost destructive-ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete product</button>}
           <button className="ghost" onClick={onCancel} disabled={busy}>Cancel</button>
           <button className="primary" disabled={busy || problems.length > 0 || reason.trim().length < MIN_REASON}
-            onClick={() => run(() => saveProduct(doc, row?.version ?? 0, reason.trim(), approval))}>
+            onClick={() => run(() => saveProduct(state.country, doc, row?.version ?? 0, reason.trim(), approval))}>
             {busy ? "Saving…" : approval ? "Ask for approval" : "Save"}
           </button>
         </div>
@@ -237,7 +236,7 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
             <div className="actions">
               <button className="ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</button>
               <button className="primary" disabled={busy || reason.trim().length < MIN_REASON}
-                onClick={() => run(() => deleteProduct(row, reason.trim()))}>Yes, delete it</button>
+                onClick={() => run(() => deleteProduct(state.country, row, reason.trim()))}>Yes, delete it</button>
             </div>
             {reason.trim().length < MIN_REASON && <p className="hint">Give a reason above first.</p>}
           </div>
@@ -248,7 +247,8 @@ export function ProductEditor({ row, state, onSaved, onCancel }: {
 }
 
 /** What the borrower will see, step by step. */
-function Preview({ p }: { p: CatalogProduct }) {
+function Preview({ p, home }: { p: CatalogProduct; home: string }) {
+  const amount = (n: number) => money(n, home);
   return (
     <ol className="timeline" aria-label="What the borrower sees">
       <li><p><strong>Info page</strong></p>
@@ -257,13 +257,13 @@ function Preview({ p }: { p: CatalogProduct }) {
         <li key={i}>
           <p><strong>{q.question}</strong>{q.subtext && <span className="muted"> — {q.subtext}</span>}</p>
           <p className="muted">
-            {q.type === "amount" && <>Slider from {mur(p.minAmount)} to {mur(p.maxAmount)}, starting at {mur(p.defaultAmount)}. {currencies(p)}</>}
+            {q.type === "amount" && <>Slider from {amount(p.minAmount)} to {amount(p.maxAmount)}, starting at {amount(p.defaultAmount)}. {currencies(p, home)}</>}
             {q.type === "term" && <>Slider from {p.minTerm} to {p.maxTerm} months, starting at {p.defaultTerm}</>}
             {q.type === "select" && <>Pick one: {(q.options ?? []).join(" · ")}{q.required === false && " (can skip)"}</>}
             {q.type === "text" && <>Free text{q.placeholder && <>, e.g. "{q.placeholder}"</>}{q.required === false && " (can skip)"}</>}
             {q.type === "number" && <>A number{q.placeholder && <>, e.g. {q.placeholder}</>}{q.required === false && " (can skip)"}</>}
             {q.type === "choices" && (q.groups ?? []).map((g) => <span key={g.key}>{g.label}: {g.options.join(" · ")}. </span>)}
-            {q.type === "financing" && <>{q.costLabel || "Price"}, then financing ({mur(p.minAmount)} to {mur(p.maxAmount)}) and own contribution, always adding up. {currencies(p)}
+            {q.type === "financing" && <>{q.costLabel || "Price"}, then financing ({amount(p.minAmount)} to {amount(p.maxAmount)}) and own contribution, always adding up. {currencies(p, home)}
               {q.financeWhen && <>; only when {q.financeWhen.key} is {q.financeWhen.values.join(" or ")}, otherwise "{q.fallbackQuestion || "How much do you need?"}"</>}</>}
           </p>
         </li>

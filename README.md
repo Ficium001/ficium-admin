@@ -137,6 +137,19 @@ rules with their source, and clients see both. Where the rules come from:
 The other lines are general practice, worded with "usually" where banks differ. The app has the same catalogue built in, for
 when it can't read this one (`ficium`, `requests/catalog/defaults.ts`).
 
+### Countries of the borrower app
+
+*App > Countries* holds the rules a borrower meets in each country: time zone, mobile numbers, the name of the identity card and an
+ordinary monthly salary (scores compare incomes with it). *Add a country* starts it closed, with a copy of another country's products,
+all off. While it is being set up, changes apply at once. Opening it, pausing it, or changing one that has been open needs a second
+admin, and it can't open while a rule or a product on offer is missing. Its currency never changes.
+
+*Products* shows one country at a time. The country is the last part of the address (`#products/edit/leasing/KE`); none is Mauritius.
+
+- Database: `app_admin/0038_countries.sql` (row security keeps each catalogue apart); tests `db/admin-db/tests/countries.sql`,
+  `api/_tests/markets.test.ts`, `src/markets/markets.test.tsx`. Served as `/api/kyc?module=markets`.
+- The App DB needs `20270107090000_home_currency` first. Topics: `market.changed`, and `catalog.published` with a `country`.
+
 ### Common questions
 
 App site, **Common questions**. Ready answers clients read next to Fixie, in the borrower app; they use none of a client's

@@ -40,6 +40,7 @@ export const EXPECTED_MIGRATIONS: { app_admin: Expected[]; portal_admin: Expecte
     { version: "0035_pay_share", checksum: "5baf00f431a2391dc9c550f9e087b12ba760b3c46fb891a544030b80f5906600" },
     { version: "0036_offer_posts", checksum: "86b9b5e317abc690e34d4495eabe7b9981ab65706662e3474162a56b081e9f7c" },
     { version: "0037_offer_photos", checksum: "dcfe81212905172305766d24f39024fd3492814706cd0b28a4617b887a17f969" },
+    { version: "0038_countries", checksum: "e939b3bd6a3c460fc283d5950106993c9351b19ab7760889e002bd96d7865861" },
   ],
   portal_admin: [
     { version: "0001_platform", checksum: "6aae4ce98bea2caa57476da4dcb6d7075dafd100bb68ff0cb09b5a5546c8c384" },

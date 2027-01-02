@@ -15,9 +15,11 @@ export function useTab(id: string, fallback?: string): string {
   return tabs.find((t) => t.key === asked)?.key ?? fallback ?? tabs[0]?.key ?? "";
 }
 
-export default function Page({ id, tab, title, about, counts, actions, back, children }: {
+export default function Page({ id, tab, within, title, about, counts, actions, back, children }: {
   id: string; tab?: string; title?: ReactNode; about?: ReactNode; counts?: Record<string, number | undefined>;
   actions?: ReactNode; back?: { href: string; label: string }; children: ReactNode;
+  /** What the tabs keep at the end of their address, such as the country being looked at. */
+  within?: string;
 }) {
   const info = pageInfo(id);
   const tabs = back ? [] : info?.tabs ?? [];
@@ -31,7 +33,7 @@ export default function Page({ id, tab, title, about, counts, actions, back, chi
         </div>
         {actions && <div className="page-actions">{actions}</div>}
       </header>
-      {tabs.length > 1 && <Tabs label={`${info!.label} sections`} current={tab ?? tabs[0]!.key} tabs={tabs.map((t) => ({ ...t, href: `#${id}/${t.key}`, count: counts?.[t.key] }))} />}
+      {tabs.length > 1 && <Tabs label={`${info!.label} sections`} current={tab ?? tabs[0]!.key} tabs={tabs.map((t) => ({ ...t, href: `#${id}/${t.key}${within ? `/${within}` : ""}`, count: counts?.[t.key] }))} />}
       {children}
     </div>
   );

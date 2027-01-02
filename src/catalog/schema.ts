@@ -1,6 +1,6 @@
 /**
  * Kept in step with the borrower app (ficium: src/individual/requests/catalog/types.ts).
- * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies, 0030_loan_currencies); this
+ * The admin DB checks the same rules again (0022_product_catalog, 0028_product_info, 0029_product_currencies, 0030_loan_currencies, 0038_countries); this
  * copy gives instant feedback while editing. Only here and in the DB: a product on offer needs
  * an info page. The app shows a product without one rather than drop the whole catalogue.
  *
@@ -89,10 +89,10 @@ const infoSchema = z.object({
   checkedOn: z.iso.date("say which day it was checked"),
 });
 
-/** Those the app gets a daily rate for. */
-export const CURRENCIES = ["MUR", "USD", "EUR", "GBP", "ZAR"] as const;
+/** The country's own currency, and those the app gets a daily rate for. */
+export const currenciesFor = (home: string) => [...new Set([home, "USD", "EUR", "GBP", "ZAR"])];
 
-/** Strictest first: the currency of the pay, that one or rupees, any. */
+/** Strictest first: the currency of the pay, that one or the country's own ("mur" is only its name: apps in use read it), any. */
 const CURRENCY_RULES = ["pay", "pay_or_mur", "any"] as const;
 const ruleOf = (p: { currencyRule?: (typeof CURRENCY_RULES)[number] }) => p.currencyRule ?? "any";
 
@@ -112,8 +112,8 @@ const productSchema = z.object({
   minAmount:     z.number().int().min(0),
   maxAmount:     z.number().int().positive().max(10_000_000_000),
   defaultAmount: z.number().int().min(0),
-  /** Currencies it can be asked in; the limits stay in rupees. Rupees only when absent. */
-  currencies:    z.array(z.enum(CURRENCIES)).min(1, "choose at least one currency").optional(),
+  /** Currencies it can be asked in; the limits stay in the country's own. Only that one when absent. */
+  currencies:    z.array(z.string().regex(/^[A-Z]{3}$/)).min(1, "choose at least one currency").optional(),
   /** Which of them a client can choose. Any of them when absent. */
   currencyRule:  z.enum(CURRENCY_RULES).optional(),
   /** What a client reads when the loan is not in the currency of their pay. The app has its own words when there is none. */
@@ -161,35 +161,35 @@ export type CatalogQuiz = z.infer<typeof quizSchema>;
 export type QuestionType = CatalogQuestion["type"];
 
 /** One product checked on its own (shape and rules), as the editor needs. Empty: fine. */
-export function productProblems(p: unknown, others: CatalogProduct[], quiz: CatalogQuiz): string[] {
+export function productProblems(p: unknown, others: CatalogProduct[], quiz: CatalogQuiz, home: string): string[] {
   const r = productSchema.safeParse(p);
   if (!r.success) return r.error.issues.slice(0, 6).map((i) => `${i.path.join(" › ") || "product"}: ${i.message}`);
-  return catalogProblems({ version: 1, products: [...others.filter((o) => o.code !== r.data.code), r.data], quiz })
+  return catalogProblems({ version: 1, products: [...others.filter((o) => o.code !== r.data.code), r.data], quiz }, home)
     .filter((m) => m.includes(`(${r.data.code})`) || m.includes("link word") || m === "At least one product must be offered.");
 }
 
 /** The quiz checked against the products. Empty: fine. */
-export function quizProblems(q: unknown, products: CatalogProduct[]): string[] {
+export function quizProblems(q: unknown, products: CatalogProduct[], home: string): string[] {
   const r = quizSchema.safeParse(q);
   if (!r.success) return r.error.issues.slice(0, 6).map((i) => `quiz › ${i.path.join(" › ")}: ${i.message}`);
-  return catalogProblems({ version: 1, products, quiz: r.data }).filter((m) => m.toLowerCase().includes("quiz"));
+  return catalogProblems({ version: 1, products, quiz: r.data }, home).filter((m) => m.toLowerCase().includes("quiz"));
 }
 
 /** Switching a product on, or opening one on offer to more (wider limits, another currency, a looser rule about it), takes a second admin (same rule as the admin DB). */
-export function needsApproval(old: CatalogProduct | null, next: CatalogProduct): boolean {
+export function needsApproval(old: CatalogProduct | null, next: CatalogProduct, home: string): boolean {
   if (!next.active) return false;
   if (!old || !old.active) return true;
   return next.minAmount < old.minAmount || next.maxAmount > old.maxAmount
       || next.minTerm < old.minTerm || next.maxTerm > old.maxTerm
       || (next.maxPaySharePct ?? 0) > (old.maxPaySharePct ?? 0)
-      || (next.currencies ?? ["MUR"]).some((c) => !(old.currencies ?? ["MUR"]).includes(c))
-      || (CURRENCY_RULES.indexOf(ruleOf(next)) > CURRENCY_RULES.indexOf(ruleOf(old)) && (next.currencies ?? ["MUR"]).some((c) => c !== "MUR"));
+      || (next.currencies ?? [home]).some((c) => !(old.currencies ?? [home]).includes(c))
+      || (CURRENCY_RULES.indexOf(ruleOf(next)) > CURRENCY_RULES.indexOf(ruleOf(old)) && (next.currencies ?? [home]).some((c) => c !== home));
 }
 
 
 
 /** Rules a schema can't express. Each problem is one plain sentence; none means valid. */
-function catalogProblems(c: Catalog): string[] {
+function catalogProblems(c: Catalog, home: string): string[] {
   const out: string[] = [];
   const codes = new Set<string>();
   const aliases = new Set<string>();
@@ -200,10 +200,11 @@ function catalogProblems(c: Catalog): string[] {
     if (p.active && !p.info) out.push(`${at}: write its info page before offering it.`);
     if (p.minAmount > p.maxAmount) out.push(`${at}: the minimum amount is above the maximum.`);
     if (p.defaultAmount < p.minAmount || p.defaultAmount > p.maxAmount) out.push(`${at}: the default amount is outside the limits.`);
-    if (p.currencies?.some((c) => c !== "MUR") && !p.questions.some((q) => q.type === "amount" || q.type === "financing"))
-      out.push(`${at}: only MUR works here: other currencies need an amount question.`);
+    if (p.currencies?.some((c) => !currenciesFor(home).includes(c))) out.push(`${at}: choose from ${currenciesFor(home).join(", ")}.`);
+    if (p.currencies?.some((c) => c !== home) && !p.questions.some((q) => q.type === "amount" || q.type === "financing"))
+      out.push(`${at}: only ${home} works here: other currencies need an amount question.`);
     if (ruleOf(p) !== "any" && !READS_PAY.has(p.productType)) out.push(`${at}: only a loan, a card or an overdraft asks what the client is paid in.`);
-    if (ruleOf(p) !== "any" && p.currencies && !p.currencies.includes("MUR")) out.push(`${at}: keep MUR: a client paid in rupees could not ask for this.`);
+    if (ruleOf(p) !== "any" && p.currencies && !p.currencies.includes(home)) out.push(`${at}: keep ${home}: a client paid in it could not ask for this.`);
     if (p.minTerm > p.maxTerm) out.push(`${at}: the shortest term is above the longest.`);
     if (p.defaultTerm < p.minTerm || p.defaultTerm > p.maxTerm) out.push(`${at}: the default term is outside the limits.`);
     for (const a of p.aliases) {

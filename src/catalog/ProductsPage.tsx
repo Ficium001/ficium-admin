@@ -6,7 +6,8 @@ import List, { optionsFrom } from "../ui/List";
 import Page, { Facts, Pending, WaitingNote, useTab } from "../ui/Page";
 import { go, useParts } from "../ui/route";
 import { load, reorder, type ProductRow, type State } from "./api";
-import { describe, mur, currencies } from "./describe";
+import { inCountry, splitCountry } from "./address";
+import { describe, money, currencies } from "./describe";
 import { ProductEditor, typeName } from "./ProductEditor";
 import { QuizEditor } from "./QuizEditor";
 
@@ -17,8 +18,6 @@ const ACTIONS: Record<string, string> = {
   "catalog.change_expired": "expired",
 };
 
-const BACK = { href: "#products", label: "Products" };
-
 /**
  * Marketplace > Products: every product a borrower can ask for, its limits and
  * questions, and the "Not sure what fits?" quiz. Changes reach the app within a
@@ -26,32 +25,41 @@ const BACK = { href: "#products", label: "Products" };
  */
 export default function ProductsPage() {
   const tab = useTab("products");
-  const parts = useParts();
-  const { data: state, setData, error, reload } = useLoad(load);
+  // The country is the last part of the address ("#products/edit/leasing/KE"), so a reload or a bookmark never edits another's.
+  const { country, parts } = splitCountry(useParts());
+  const { data: state, setData, error, reload } = useLoad(() => load(country), [country]);
   const [ordering, setOrdering] = useState<string[] | null>(null);
-  if (!state) return <Pending id="products" error={error} retry={reload} />;
+  if (!state || state.country !== country) return <Pending id="products" error={error} retry={reload} />;
+  const at = (path: string) => inCountry(path, country), mur = (n: number) => money(n, state.currency);
+  const here = state.countries.find((c) => c.country === country), abroad = country === "MU" ? "" : `, ${here?.name ?? country}`;
   const row = (code: string) => state.products.find((p) => p.code === code);
 
   // "#products/edit/<code>", "#products/new", "#products/quiz/edit": each form is a page of its own.
   const editing = parts[1] === "edit" ? row(parts[2] ?? "") : undefined;
-  const save = (to: string) => (s: State) => { setData(s); go(to); };
+  const save = (to: string) => (s: State) => { setData(s); go(at(to)); };
   if (editing || parts[1] === "new") return (
-    <Page id="products" back={BACK} title={editing ? editing.doc.label : "New product"} about={editing ? "Its limits, and the questions it asks." : "It stays off until a second admin switches it on."}>
-      <ProductEditor key={editing?.code ?? "new"} row={editing ?? null} state={state} onSaved={save("products")} onCancel={() => go("products")} />
+    <Page id="products" back={{ href: `#${at("products/list")}`, label: `Products${abroad}` }} title={`${editing ? editing.doc.label : "New product"}${abroad}`} about={editing ? "Its limits, and the questions it asks." : "It stays off until a second admin switches it on."}>
+      <ProductEditor key={editing?.code ?? "new"} row={editing ?? null} state={state} onSaved={save("products/list")} onCancel={() => go(at("products/list"))} />
     </Page>
   );
   if (parts[1] === "quiz" && parts[2] === "edit") return (
-    <Page id="products" back={{ href: "#products/quiz", label: "Quiz" }} title="Edit the quiz"><QuizEditor state={state} onSaved={save("products/quiz")} onCancel={() => go("products/quiz")} /></Page>
+    <Page id="products" back={{ href: `#${at("products/quiz")}`, label: "Quiz" }} title={`Edit the quiz${abroad}`}><QuizEditor state={state} onSaved={save("products/quiz")} onCancel={() => go(at("products/quiz"))} /></Page>
   );
 
   const waiting = (code: string) => state.requests.find((r) => r.status === "pending" && r.code === code);
   return (
-    <Page id="products" tab={tab} actions={state.can.change && (tab === "list" ? !ordering && <>
-        <button className="ghost" onClick={() => setOrdering(state.products.map((p) => p.code))}>Change order</button><a className="primary" href="#products/new">New product</a></>
-      : tab === "quiz" && <a className="primary" href="#products/quiz/edit">Edit the quiz</a>)}>
+    <Page id="products" tab={tab} within={country === "MU" ? undefined : country} actions={state.can.change && (tab === "list" ? !ordering && <>
+        <button className="ghost" onClick={() => setOrdering(state.products.map((p) => p.code))}>Change order</button><a className="primary" href={`#${at("products/new")}`}>New product</a></>
+      : tab === "quiz" && <a className="primary" href={`#${at("products/quiz/edit")}`}>Edit the quiz</a>)}>
+      {state.countries.length > 1 && <div className="fld" style={{ maxWidth: 360, marginBottom: 16 }}><label htmlFor="p-country">Country</label>
+        <select id="p-country" value={country} onChange={(e) => { setOrdering(null); go(inCountry(`products/${tab}`, e.target.value)); }}>
+          {state.countries.map((c) => <option key={c.country} value={c.country}>{c.name} ({c.currency}){c.status === "live" ? "" : c.status === "paused" ? ", paused" : ", not open yet"}</option>)}
+        </select></div>}
+      {here?.status === "draft" && tab === "list" && <p className="status" role="note" style={{ marginBottom: 16 }}>These started as a copy of another country's products, all off. For each one, check the limits, the
+        questions and any local name in them, write its info page from {here.name}'s own rules, then switch it on. {here.name} itself opens from <a href="#markets">Countries</a>.</p>}
       {tab === "list" && (ordering
-        ? <Reorder codes={ordering} rows={state.products} onChange={setOrdering} onDone={(s) => { setOrdering(null); if (s) setData(s); }} />
-        : <List id="products" label="Products" items={state.products} rowKey={(r) => r.code} empty="No products yet."
+        ? <Reorder codes={ordering} rows={state.products} country={country} onChange={setOrdering} onDone={(s) => { setOrdering(null); if (s) setData(s); }} />
+        : <List key={country} id="products" label="Products" items={state.products} rowKey={(r) => r.code} empty="No products yet."
             search={(r) => [r.doc.label, r.code, r.doc.hint, typeName(r.doc.productType), ...r.doc.aliases].join(" ")} searchHint="Search products"
             filters={[
               { key: "state", label: "State", options: [{ value: "on", label: "Offered" }, { value: "off", label: "Off" }], test: (r, v) => r.doc.active === (v === "on") },
@@ -65,10 +73,10 @@ export default function ProductsPage() {
               { key: "questions", label: "Questions", num: true, sort: (r) => r.doc.questions.length, cell: (r) => r.doc.questions.length },
             ]}
             expand={(r) => { const w = waiting(r.code); return <div className="stack">
-              <Facts rows={[["Description", r.doc.hint], ["Currencies", currencies(r.doc)], ["Info page", r.doc.info ? `Last checked on ${r.doc.info.checkedOn}${r.doc.info.source ? `, source ${r.doc.info.source}` : ""}` : "Not written"],
+              <Facts rows={[["Description", r.doc.hint], ["Currencies", currencies(r.doc, state.currency)], ["Info page", r.doc.info ? `Last checked on ${r.doc.info.checkedOn}${r.doc.info.source ? `, source ${r.doc.info.source}` : ""}` : "Not written"],
                 ["On Home", r.doc.home ? "Yes" : "No"], ["Code", <code>{r.code}</code>], ["Link words", r.doc.aliases.join(", ")]]} />
               <ol className="bullets">{r.doc.questions.map((q, i) => <li key={i}>{q.question}</li>)}</ol>
-              {w ? <WaitingNote id={w.id} /> : state.can.change && <div className="actions left"><a className="primary" href={`#products/edit/${r.code}`}>Edit</a></div>}
+              {w ? <WaitingNote id={w.id} /> : state.can.change && <div className="actions left"><a className="primary" href={`#${at(`products/edit/${r.code}`)}`}>Edit</a></div>}
             </div>; }} />)}
       {tab === "quiz" && <>
         <p className={`status ${state.quiz.doc.enabled ? "ok" : ""}`}><strong>The “Not sure what fits?” quiz is {state.quiz.doc.enabled ? "on" : "off"}.</strong> It asks {state.quiz.doc.questions.length} questions.</p>
@@ -90,8 +98,8 @@ function history(state: State): Entry[] {
   ];
 }
 
-function Reorder({ codes, rows, onChange, onDone }: {
-  codes: string[]; rows: ProductRow[]; onChange: (c: string[]) => void; onDone: (s?: State) => void;
+function Reorder({ country, codes, rows, onChange, onDone }: {
+  country: string; codes: string[]; rows: ProductRow[]; onChange: (c: string[]) => void; onDone: (s?: State) => void;
 }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,7 +122,7 @@ function Reorder({ codes, rows, onChange, onDone }: {
         <button className="ghost" onClick={() => onDone()} disabled={busy}>Cancel</button>
         <button className="primary" disabled={busy || reason.trim().length < MIN_REASON} onClick={async () => {
           setBusy(true); setError("");
-          try { onDone(await reorder(codes, reason.trim())); } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); setBusy(false); }
+          try { onDone(await reorder(country, codes, reason.trim())); } catch (e) { setError(e instanceof Error ? e.message : "Could not save"); setBusy(false); }
         }}>Save order</button>
       </div>
     </div>

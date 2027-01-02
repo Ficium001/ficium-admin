@@ -1,7 +1,10 @@
 import { LOANS } from "../../api/_lib/offers";
-import { mur } from "../catalog/describe";
+import { money } from "../catalog/describe";
 import type { ChangeRow } from "../shared/ChangeTable";
 import type { Draft, Post, Product, State } from "./api";
+
+/** Posts are written for Mauritius only, so far. */
+const mur = (n: number) => money(n, "MUR");
 
 const FIELDS = ["category", "product", "title", "text", "image", "video", "alt", "more", "amount", "term", "days", "starts_at"] as const;
 export const draftOf = (p: Draft): Draft => Object.fromEntries(FIELDS.filter((k) => p[k] != null).map((k) => [k, p[k]])) as Draft;

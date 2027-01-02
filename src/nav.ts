@@ -54,6 +54,8 @@ export const APP_NAV: Group[] = [
       tabs: t(["items", "Items"], ["history", "History"]) },
   ] },
   { label: "App", items: [
+    { key: "markets", label: "Countries", icon: "Globe", words: "market open pause currency time zone mobile dial code salary borrower sign-up", about: "Where people can sign up to the borrower app, and the rules there. Opening or changing an open country needs a second admin.",
+      tabs: t(["list", "Countries"], ["history", "History"]) },
     { key: "settings", label: "App settings", icon: "SlidersHorizontal", words: "configuration parameters", about: "How the borrower app behaves. Making it safer applies at once; making it less safe needs a second admin.",
       tabs: t(["settings", "Settings"], ["history", "History"]) },
     { key: "faqs", label: "Common questions", icon: "MessageCircleQuestionMark", words: "faq fixie answers help", about: "Ready answers clients read next to Fixie, using none of their messages. A second admin approves what they see.",

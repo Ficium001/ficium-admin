@@ -13,7 +13,7 @@
  * This file also serves /api/kyc?module=products (product catalogue, _lib/catalog.ts),
  * /api/kyc?module=releases (mobile app releases, _lib/releases.ts),
  * /api/kyc?module=marketplace (marketplace monitor, _lib/marketplace.ts),
- * /api/kyc?module=faqs (common questions, _lib/faqs.ts) and
+ * /api/kyc?module=faqs (common questions, _lib/faqs.ts), /api/kyc?module=markets (countries, _lib/markets.ts) and
  * /api/kyc?module=settings (app settings, _lib/settings.ts). The handlers share nothing but the file.
  */
 import { requireStaffIdentity, AuthError, type Staff } from "./_lib/access.js";
@@ -27,6 +27,7 @@ import { makeHandler as makeMarketplaceHandler, live as liveMarketplace } from "
 import { makeHandler as makeSettingsHandler, live as liveSettings } from "./_lib/settings.js";
 import { makeHandler as makeFaqsHandler, live as liveFaqs } from "./_lib/faqs.js";
 import { makeHandler as makeCatalogHandler, live as liveCatalog } from "./_lib/catalog.js";
+import { makeHandler as makeMarketsHandler } from "./_lib/markets.js";
 import type { Req, Res } from "./_lib/http.js";
 
 
@@ -102,7 +103,7 @@ export function makeHandler(deps: Deps) {
   };
 }
 
-/** One function file, six modules: `?module=releases|marketplace|settings|products|faqs`, anything else is KYC. */
+/** One function file, seven modules: `?module=releases|marketplace|settings|products|faqs|markets`, anything else is KYC. */
 export function route(
   kyc: (req: Req, res: Res) => unknown,
   releases: (req: Req, res: Res) => unknown,
@@ -110,6 +111,7 @@ export function route(
   settings: (req: Req, res: Res) => unknown = kyc,
   products: (req: Req, res: Res) => unknown = kyc,
   faqs: (req: Req, res: Res) => unknown = kyc,
+  markets: (req: Req, res: Res) => unknown = kyc,
 ) {
   return (req: Req, res: Res) => {
     const raw = req.query?.module;
@@ -119,6 +121,7 @@ export function route(
       : m === "settings" ? settings(req, res)
       : m === "products" ? products(req, res)
       : m === "faqs" ? faqs(req, res)
+      : m === "markets" ? markets(req, res)
       : kyc(req, res);
   };
 }
@@ -130,4 +133,5 @@ export default onlyOn("app", route(
   (req, res) => makeSettingsHandler(liveSettings())(req, res),
   (req, res) => makeCatalogHandler(liveCatalog())(req, res),
   (req, res) => makeFaqsHandler(liveFaqs())(req, res),
+  (req, res) => makeMarketsHandler(liveCatalog())(req, res),
 ));
