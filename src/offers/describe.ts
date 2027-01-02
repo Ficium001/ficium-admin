@@ -3,10 +3,10 @@ import { mur } from "../catalog/describe";
 import type { ChangeRow } from "../shared/ChangeTable";
 import type { Draft, Post, Product, State } from "./api";
 
-const FIELDS = ["category", "product", "title", "text", "image", "video", "alt", "amount", "term", "days", "starts_at"] as const;
+const FIELDS = ["category", "product", "title", "text", "image", "video", "alt", "more", "amount", "term", "days", "starts_at"] as const;
 export const draftOf = (p: Draft): Draft => Object.fromEntries(FIELDS.filter((k) => p[k] != null).map((k) => [k, p[k]])) as Draft;
 /** What clients see is not this draft. */
-export const differs = (p: Post) => !p.shown || FIELDS.some((k) => (p.shown![k] ?? null) !== (p[k] ?? null));
+export const differs = (p: Post) => !p.shown || FIELDS.some((k) => JSON.stringify(p.shown![k] ?? null) !== JSON.stringify(p[k] ?? null));
 
 export const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 export const productOf = (s: State, code: string) => s.products.find((p) => p.code === code);
@@ -30,7 +30,7 @@ const example = (d: Partial<Draft>) => (d.amount && d.term ? `${mur(d.amount)} o
 export function changeRows(p: Post, s: State): ChangeRow[] {
   const words = (d: Draft): [string, string | null][] => [
     ["Category", s.categories.find((c) => c.code === d.category)?.label ?? d.category], ["Product", productOf(s, d.product)?.label ?? d.product],
-    ["Title", d.title], ["Text", d.text], ["Picture", d.image ? d.image.split("/").pop()! : "None"], ["Video", d.video ? d.video.split("/").pop()! : null], ["What it shows", d.alt ?? null], ["Example", example(d)],
+    ["Title", d.title], ["Text", d.text], ["First photo", d.image ? d.image.split("/").pop()! : "None"], ["Video", d.video ? d.video.split("/").pop()! : null], ["What it shows", d.alt ?? null], ["More photos", d.more ? d.more.map((m, i) => `${i + 2}. ${m.alt ?? m.image.split("/").pop()}`).join(", ") : null], ["Example", example(d)],
     ["Shown for", d.days === 1 ? "1 day" : `${d.days} days`], ["From", d.starts_at ? day(d.starts_at) : "When it is approved"]];
   const before = p.shown && words(p.shown);
   return words(p).map(([field, after], i) => ({ field, before: before?.[i]![1] ?? null, after })).filter((r) => r.after !== null || r.before !== null);

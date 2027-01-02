@@ -8,7 +8,7 @@ import { fakeAdmin, res, staffOk } from "./admin-harness.js";
 const ID = "0193f7a0-0000-7000-8000-000000000001";
 const IMAGE = "https://media-uat.ficium.net/offers/123e4567-e89b-12d3-a456-426614174000.webp";
 const VIDEO = IMAGE.replace(".webp", ".mp4");
-const OFFER = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car and what you can put down.", image: null, video: null, alt: null, amount: 800_000, term: 60, days: 14, starts_at: null };
+const OFFER = { category: "vehicle", product: "leasing", title: "A car, new or used", text: "Say which car and what you can put down.", image: null, video: null, alt: null, more: null, amount: 800_000, term: 60, days: 14, starts_at: null };
 const VIEW = { v: { actor: "kj@ficium.net", posts: [] } };
 const setup = (counts: Reader | null = null, fail?: { match: string; err: unknown }) => {
   const db = fakeAdmin({ "api.offer_posts_view": VIEW }, fail), kick = vi.fn(async () => undefined);
@@ -27,12 +27,18 @@ describe("an offer", () => {
     [{ title: "From 6.25% a year" }, "Leave out rates"], [{ text: "Only 7 % until Friday comes." }, "Leave out rates"],
     [{ image: "https://evil.example.com/offers/x.png", alt: "A red car" }, "other sites"], [{ image: "https://media.ficium.net.evil.com/offers/x.png", alt: "A red car" }, "other sites"],
     [{ image: IMAGE }, "Describe the picture"],
-    [{ video: VIDEO }, "A video needs a picture"], [{ image: IMAGE, alt: "A red car", video: IMAGE }, "Upload the video here"], [{ image: IMAGE, alt: "A red car", video: "https://evil.example.com/offers/1.mp4" }, "other sites"], [{ term: null }, "an amount and a number of months"], [{ amount: "800000" }, "an amount and a number of months"],
+    [{ more: [{ image: IMAGE }] }, "Upload the first photo"], [{ image: IMAGE, alt: "A red car", more: [{ image: "https://evil.example.com/offers/1.webp" }] }, "other sites"],
+    [{ image: IMAGE, alt: "A red car", more: [{ image: IMAGE, alt: "x".repeat(201) }] }, "up to 200"], [{ video: VIDEO }, "A video needs a picture"], [{ image: IMAGE, alt: "A red car", video: IMAGE }, "Upload the video here"], [{ image: IMAGE, alt: "A red car", video: "https://evil.example.com/offers/1.mp4" }, "other sites"], [{ term: null }, "an amount and a number of months"], [{ amount: "800000" }, "an amount and a number of months"],
     [{ days: 0 }, "1 to 90"], [{ days: 91 }, "1 to 90"], [{ days: 1.5 }, "1 to 90"], [{ starts_at: "soon" }, "start date"],
   ])("refuses %j", (patch, why) => { expect(parseOffer({ ...OFFER, ...patch })).toContain(why); });
 });
 
 describe("offers API", () => {
+  it("takes any number of photos, in order, with or without words", () => {
+    const more = Array.from({ length: 40 }, (_, i) => ({ image: IMAGE.replace(".webp", "").concat(`-${i}.webp`), ...(i % 2 && { alt: ` Seat ${i} ` }) }));
+    const got = parseOffer({ ...OFFER, image: IMAGE, alt: "A red car", more }) as { more: { image: string; alt?: string }[] };
+    expect([got.more.length, got.more[0], got.more[1]!.alt]).toEqual([40, { image: more[0]!.image }, "Seat 1"]);
+  });
   it("tells the borrower app at once when what clients see changes, and only then", async () => {
     const { db, kick, send } = setup();
     for (const b of [{ op: "save", country: "MU", offer: OFFER }, { op: "save", id: ID, version: 2, country: "MU", offer: OFFER, ask: true, actor: "attacker@x.com" },

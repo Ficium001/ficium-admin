@@ -11,6 +11,7 @@ import Page, { Pending, WaitingNote, useTab } from "../ui/Page";
 import { go, useParts } from "../ui/route";
 import { load, loadUse, orderCategories, remove, removeCategory, save, saveCategory, stop, upload, type Category, type Draft, type Post, type State } from "./api";
 import Media from "./Media";
+import Photos, { photosOf, withPhotos } from "./Photos";
 import OffersReport from "./OffersReport";
 import { stillOf } from "./video";
 import { changeRows, day, differs, draftOf, fitsWhom, isOn, productOf, statusOf } from "./describe";
@@ -167,15 +168,22 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
     setBusy(ask ? "ask" : "save"); setErr("");
     try { onSaved(await save(d as Draft, post?.country ?? COUNTRY, ask, post)); } catch (x) { setErr((x as Error).message); setBusy(""); }
   };
-  const add = async (what: "image" | "video", file?: File) => {
-    if (!file) return;
-    setBusy(what); setErr("");
+  const addPhotos = async (files: File[]) => {
+    setErr("");
+    // One after another, each kept as soon as it is in: a file that fails doesn't lose the others.
+    for (const [i, file] of files.entries()) {
+      setBusy(`photo ${i + 1} of ${files.length}`);
+      try { const image = await upload(file); setD((was) => ({ ...was, ...withPhotos([...photosOf(was), { image }]) })); }
+      catch (x) { setErr(`${file.name}: ${(x as Error).message}`); break; }
+    }
+    setBusy("");
+  };
+  const addVideo = async (file: File) => {
+    setBusy("video"); setErr("");
     try {
-      if (what === "image") set({ image: await upload(file) });
-      else {
-        const still = await stillOf(file), video = await upload(file);
-        set({ video, ...(d.image ? {} : { image: await upload(still) }) });
-      }
+      const still = await stillOf(file), video = await upload(file), image = await upload(still);
+      // The still goes first; photos that were there stay, after the video.
+      setD((was) => ({ ...was, video, ...withPhotos([{ image, alt: was.video ? was.alt ?? "" : "" }, ...photosOf(was).slice(was.video ? 1 : 0)]) }));
     } catch (x) { setErr((x as Error).message); } finally { setBusy(""); }
   };
   const ends = new Date(Math.max(d.starts_at ? Date.parse(d.starts_at) : 0, Date.now()) + (d.days ?? 0) * 86_400_000);
@@ -185,7 +193,7 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
       about={post && isOn(post) ? "Clients keep seeing the approved one until a second admin approves this. Its days go on from where they started." : "Clients see it once a second admin approves it."}>
       <form className="panel form" onSubmit={submit}>
         {post?.waiting_by && <p className="status warn">This is waiting for approval. Saving takes the request back.</p>}
-        <p className="status">Name no bank, give no rate and promise nothing, also in the picture or video. The client asks, and any bank with this product can reply.</p>
+        <p className="status">Name no bank, give no rate and promise nothing, also in the photos and video. The client asks, and any bank with this product can reply.</p>
         <div className="two">
           <div className="fld"><label htmlFor="o-product">Product it opens</label>
             <select id="o-product" required value={d.product ?? ""} onChange={(e) => pick(e.target.value)}>
@@ -216,23 +224,19 @@ function Editor({ post, state, onSaved }: { post?: Post; state: State; onSaved: 
           <p className="hint">{fitsWhom(product, d.amount, d.term) ?? "The app compares it with each client's pay. They can change both when they ask."}</p>
         </>}
 
-        <h2>Picture or video (optional)</h2>
+        <h2>Photos and video (optional)</h2>
         <div className="two">
-          <div className="fld"><label htmlFor="o-image">Picture</label>
-            <input id="o-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={!!busy} onChange={(e) => { void add("image", e.target.files?.[0]); }} />
-            <span className="hint">{busy === "image" ? "Uploading…" : "JPEG, PNG or WebP, up to 2 MB. The app shows it 4:3."}</span></div>
-          <div className="fld"><label htmlFor="o-video">Video</label>
-            <input id="o-video" type="file" accept="video/mp4" disabled={!!busy} onChange={(e) => { void add("video", e.target.files?.[0]); }} />
-            <span className="hint">{busy === "video" ? "Uploading…" : `MP4 (H.264), up to ${MEDIA_LIMITS.videoSeconds} seconds and 20 MB. Square is best. It starts without sound, so put the words on the screen too.`}</span></div>
+          <div className="fld"><label htmlFor="o-image">Add photos</label>
+            <input id="o-image" type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={!!busy} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void addPhotos(files); }} />
+            <span className="hint">{busy.startsWith("photo") ? `Uploading ${busy}…` : "As many as you like: clients swipe through them. JPEG, PNG or WebP, up to 2 MB each, shown 4:3."}</span></div>
+          <div className="fld"><label htmlFor="o-video">{d.video ? "Replace the video" : "Add a video"}</label>
+            <input id="o-video" type="file" accept="video/mp4" disabled={!!busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void addVideo(file); }} />
+            <span className="hint">{busy === "video" ? "Uploading…" : `One, shown first. MP4 (H.264), up to ${MEDIA_LIMITS.videoSeconds} seconds and 20 MB. Square is best. It starts without sound, so put the words on the screen too.`}</span></div>
         </div>
         {d.image && <>
           <Media of={d as Draft} />
-          {d.video && <p className="hint">Until it plays, clients see a picture: a still of the video, or the one you upload.</p>}
-          <div className="fld"><label htmlFor="o-alt">What it shows, for clients who can't see it</label>
-            <input id="o-alt" required minLength={OFFER_LIMITS.alt[0]} maxLength={OFFER_LIMITS.alt[1]} value={d.alt ?? ""} onChange={(e) => set({ alt: e.target.value })} /></div>
-          <div className="actions left">
-            {d.video && <button type="button" className="ghost" onClick={() => set({ video: null })}>Remove the video</button>}
-            <button type="button" className="ghost" onClick={() => set({ image: null, video: null, alt: null })}>{d.video ? "Remove both" : "Remove the picture"}</button></div>
+          <Photos of={d} set={set} />
+          {d.video && <div className="actions left"><button type="button" className="ghost" onClick={() => set({ video: null, ...withPhotos(photosOf(d).slice(1)) })}>Remove the video</button></div>}
         </>}
 
         <h2>When</h2>

@@ -406,7 +406,7 @@ draft ──ask──► waiting ──a second admin approves──► on show,
                   └──rejected, with a reason──► draft      └──taken off, with a reason──► ended
 ```
 
-- **What it has:** a category, a product, a title, a text, how many days it is shown and, if you like, a first day, a picture or a video.
+- **What it has:** a category, a product, a title, a text, how many days it is shown and, if you like, a first day, photos (as many as you like, clients swipe) and a video.
   The days start with the approval, or on that first day. Nothing has to be done at the end: the app knows when each one stops.
 - **Four-eyes:** the second admin neither asked for it nor last edited it. Saving changes the draft only: clients keep the approved
   one until the new one is approved, and its days go on from where they started. Taking one off needs a reason and no second admin.

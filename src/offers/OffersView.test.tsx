@@ -34,7 +34,7 @@ describe("offers page", () => {
   it("shows the approver every field in words, with what clients see now", () => {
     const rows = changeRows(post({ days: 1, title: "Other words" }), state());
     expect(Object.fromEntries(rows.map((r) => [r.field, [r.before, r.after]]))).toEqual({
-      Category: ["Vehicle", "Vehicle"], Product: ["Vehicle Loan", "Vehicle Loan"], Title: ["A car, new or used", "Other words"], Text: ["Say which car.", "Say which car."], Picture: ["None", "None"],
+      Category: ["Vehicle", "Vehicle"], Product: ["Vehicle Loan", "Vehicle Loan"], Title: ["A car, new or used", "Other words"], Text: ["Say which car.", "Say which car."], "First photo": ["None", "None"],
       Example: ["MUR 800,000 over 60 months", "MUR 800,000 over 60 months"], "Shown for": ["14 days", "1 day"], From: ["When it is approved", "When it is approved"] });
   });
 

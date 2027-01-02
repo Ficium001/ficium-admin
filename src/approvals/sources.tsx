@@ -137,7 +137,7 @@ const APP: Source[] = [
       maker: p.waiting_by!, mine: p.mine, can: v.can.approve && !p.edited_by_me, blocked: p.edited_by_me ? "You wrote this, so someone else must approve it." : undefined,
       reason: `Show this to clients in ${p.country}`, created_at: p.waiting_since!,
       body: <><OfferMedia of={p} /><ChangeTable r={{ change: { rows: changeRows(p, v) } }} hint={null} /></>,
-      consequence: `Clients see it ${p.starts_at && Date.parse(p.starts_at) > Date.now() ? `from ${longDay(p.starts_at)}` : "within a minute or two"}. Check that it names no bank, gives no rate and promises nothing, also in the picture or video.`,
+      consequence: `Clients see it ${p.starts_at && Date.parse(p.starts_at) > Date.now() ? `from ${longDay(p.starts_at)}` : "within a minute or two"}. Check that it names no bank, gives no rate and promises nothing, also in every photo and the video.`,
       approveLabel: "Approve: show it", ...decider(offers.decide, p),
     })); } },
   { area: "App releases", load: async () => { const v = await releases.load(); return pendingOnly(v.requests).map((r): Approval => ({
