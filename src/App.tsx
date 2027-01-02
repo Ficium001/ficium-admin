@@ -22,7 +22,6 @@ import MarketplacePage from "./marketplace/MarketplacePage";
 import { navFor, pageInfo, sectionFrom } from "./nav";
 import OffersPage from "./offers/OffersPage";
 import ReleasesPage from "./releases/ReleasesPage";
-import RolesPage from "./roles/RolesPage";
 import MarketsPage from "./markets/MarketsPage";
 import ServicesPage from "./services/ServicesPage";
 import SettingsPage from "./settings/SettingsPage";
@@ -35,7 +34,7 @@ import { useParts } from "./ui/route";
 /** One component per page key in src/nav.ts. Each site only reaches the pages in its own menu. */
 export const PAGES: Record<string, () => ReactNode> = {
   home: HomePage, approvals: ApprovalsPage,
-  applications: ApplicationsPage, institutions: InstitutionsPage, compliance: CompliancePage, commission: CommissionPage, countries: CountriesPage, markets: MarketsPage, roles: RolesPage,
+  applications: ApplicationsPage, institutions: InstitutionsPage, compliance: CompliancePage, commission: CommissionPage, countries: CountriesPage, markets: MarketsPage,
   clients: ClientsPage, reviews: ReviewsPage, cases: CasesPage, privacy: DataProtectionPage,
   marketplace: MarketplacePage, products: ProductsPage, offers: OffersPage, "client-information": ClientInformationPage,
   settings: SettingsPage, faqs: FaqsPage, kyc: KycPage, releases: ReleasesPage,

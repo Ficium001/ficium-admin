@@ -1,8 +1,8 @@
 /** Icons by the names used in nav.ts, so only these are bundled. */
-import { Activity, ArrowLeftRight, BadgeCheck, ChartNoAxesColumn, Circle, CircleCheck, EyeOff, FileInput, FolderCheck, Globe, House, IdCard, KeyRound,
+import { Activity, ArrowLeftRight, BadgeCheck, ChartNoAxesColumn, Circle, CircleCheck, EyeOff, FileInput, FolderCheck, Globe, House, KeyRound,
   Landmark, MessageCircleQuestionMark, MessageSquareWarning, Package, Percent, ScanFace, ScrollText, ShieldCheck, SlidersHorizontal, Smartphone, Tag, TriangleAlert, UserRound, Users, type LucideIcon } from "lucide-react";
 
-const ICONS: Record<string, LucideIcon> = { Activity, ArrowLeftRight, BadgeCheck, ChartNoAxesColumn, CircleCheck, EyeOff, FileInput, FolderCheck, Globe, House, IdCard, KeyRound,
+const ICONS: Record<string, LucideIcon> = { Activity, ArrowLeftRight, BadgeCheck, ChartNoAxesColumn, CircleCheck, EyeOff, FileInput, FolderCheck, Globe, House, KeyRound,
   Landmark, MessageCircleQuestionMark, MessageSquareWarning, Package, Percent, ScanFace, ScrollText, ShieldCheck, SlidersHorizontal, Smartphone, Tag, TriangleAlert, UserRound, Users };
 export const iconNames = Object.keys(ICONS);
 

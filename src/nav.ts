@@ -84,7 +84,6 @@ export const PORTAL_NAV: Group[] = [
   { label: "Platform", items: [
     { key: "countries", label: "Countries", icon: "Globe", words: "market open currency time zone apr wording public holidays calendar days off", about: "Which countries are open, the rules offers follow there, and the public holidays banks don't work.",
       tabs: t(["list", "Countries"], ["holidays", "Public holidays"], ["history", "History"]) },
-    { key: "roles", label: "Bank roles", icon: "IdCard", words: "groups permissions", about: "The role templates bank users are given. They apply to every bank, so they change only through a reviewed release." },
   ] },
   { label: "Access", items: ACCESS },
   monitoring(t(["portal", "Banks"], ["admin", "This site"], ["health", "Health"]), t(["banks", "By bank"])),

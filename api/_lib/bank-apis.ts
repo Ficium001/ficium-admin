@@ -47,7 +47,7 @@ const FOR_ALL = new Set(["doc_type.set", "market.set", "holidays.set", "institut
 const BY_ID = new Set(["document.download", "document.review", "commission.end", "traffic.calls"]);
 /** Reads that are the same everywhere, except for one figure that each copy counts for itself: [key, figure]. */
 const COUNTED: Record<string, [string, string]> = {
-  "groups.list": ["slug", "active_members"], "markets.list": ["country", "live_offers"], "doc_types.list": ["code", "documents"],
+  "markets.list": ["country", "live_offers"], "doc_types.list": ["code", "documents"],
   "holidays.list": ["id", "banks"],
 };
 

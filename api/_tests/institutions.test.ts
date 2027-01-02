@@ -32,13 +32,6 @@ describe("/api/institutions (portal admin site)", () => {
     expect(r.code).toBe(403); expect(p).not.toHaveBeenCalled();
   });
 
-  it("view=groups returns the read-only role templates", async () => {
-    const db = fakeAdmin(); const p = vi.fn(async () => [{ slug: "bank_officer" }]); const r = res();
-    await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p as any })({ method: "GET", headers: H, query: { view: "groups" } } as any, r);
-    expect(r.code).toBe(200); expect(r.body.groups).toEqual([{ slug: "bank_officer" }]);
-    expect(p).toHaveBeenCalledWith("query", { op: "groups.list", args: {} }, "staff-token");
-  });
-
   it("a request freezes the bank's current state and the change; portal-api is only read", async () => {
     const db = fakeAdmin({ "api.change_request_create": { v: { id: REQ, status: "pending" } } }); const p = portal(); const r = res();
     await makeHandler({ requireStaff: staffOk(), withAdmin: db.withAdmin, portal: p })(post({ action: "request", ...base }), r);
